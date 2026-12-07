@@ -28,7 +28,7 @@ final class Runner {
         var app: BuiltApp
         let runtimes: [SimRuntime]
         let types: [SimDeviceType]
-        var includeRuntimeInName: Bool { runtimes.count > 1 }
+        var includeRuntimeInName: Bool { Set(runtimes.map(\.version)).count > 1 }
     }
     var shots: [ShotRecord] = []
     var errors: [String] = []
@@ -108,14 +108,15 @@ final class Runner {
             if best.identifier != installed.last!.identifier {
                 Log.info("Using \(platform.runtimeName) \(best.version): the newest installed (\(installed.last!.version)) does not support all requested devices")
             }
-            return [best]
+            return try await pick(installed.filter { $0.version == best.version }, for: types)
         }
         var result: [SimRuntime] = []
         for wanted in versions {
-            func match() -> SimRuntime? {
-                installed.last { $0.version == wanted || $0.version.hasPrefix(wanted + ".") }
+            func matches() -> [SimRuntime] {
+                installed.filter { $0.version == wanted || $0.version.hasPrefix(wanted + ".") }
             }
-            if let r = match() { result.append(r); continue }
+            func match() -> SimRuntime? { matches().last }
+            if !matches().isEmpty { result += try await pick(matches(), for: try await resolveDeviceTypes()); continue }
             guard options.downloadRuntimes else {
                 throw CLIError("\(platform.runtimeName) \(wanted) runtime is not installed (installed: \(installed.map(\.version).joined(separator: ", "))). Pass --download-missing-runtimes to fetch it.")
             }
@@ -125,6 +126,27 @@ final class Runner {
             result.append(r)
         }
         return result
+    }
+
+    /// One version can have several runtimes (iOS 27.2 has its own for iPhone Duo): the newest
+    /// that boots each device, or the newest of all when none does.
+    func pick(_ runtimes: [SimRuntime], for types: [SimDeviceType]) async throws -> [SimRuntime] {
+        var picked: [SimRuntime] = []
+        for type in types {
+            for runtime in runtimes.reversed() where supports(try await runtimeInfo(runtime), type) {
+                if !picked.contains(where: { $0.identifier == runtime.identifier }) { picked.append(runtime) }
+                break
+            }
+        }
+        return picked.isEmpty ? [runtimes.last!] : picked
+    }
+
+    /// Another runtime of the same version in this run boots the device, so it is rendered there.
+    func sibling(of runtime: SimRuntime, in runtimes: [SimRuntime], boots type: SimDeviceType) async throws -> Bool {
+        for other in runtimes where other.identifier != runtime.identifier && other.version == runtime.version {
+            if supports(try await runtimeInfo(other), type) { return true }
+        }
+        return false
     }
 
     func download(_ version: String?, _ platform: Platform) async throws {
@@ -435,6 +457,7 @@ final class Runner {
             for type in types {
                 // A device is only rendered on runtimes that actually support it: a host of another
                 // model can carry model-specific chrome (e.g. iPhone Duo's side rail on iOS 27.1).
+                if !supports(info, type), try await sibling(of: runtime, in: runtimes, boots: type) { continue }
                 if !supports(info, type) && !options.allowUnsupportedDevices {
                     skipped.append("\(runtime.name) does not support \(type.name) (pass --allow-unsupported-devices to render it on another host)")
                     continue
@@ -585,6 +608,7 @@ final class Runner {
             let info = try await runtimeInfo(runtime)
             for type in types {
                 guard supports(info, type) else {
+                    if try await sibling(of: runtime, in: runtimes, boots: type) { continue }
                     skipped.append("iOS \(runtime.version) cannot boot \(type.name) (device mode); virtual mode can still render it"); continue
                 }
                 guard let (profile, _) = DeviceCatalog.profile(for: type, runtime: runtime.version, cache: cache) else { continue }
