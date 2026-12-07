@@ -5,7 +5,7 @@ AGENT_SRC := Agent/Agent.swift Agent/WatchAgent.swift Agent/Common.swift Agent/D
 WATCH_SDK := $(shell xcrun --sdk watchsimulator --show-sdk-path)
 BUILD := .build/agent
 
-all: bin/swiftshot bin/SwiftshotAgent.dylib bin/SwiftshotAgent-watchOS.dylib bin/SwiftshotNoBoot.dylib bin/SwiftshotNoBoot-watchOS.dylib bin/swiftshot-simhost
+all: bin/swiftshot bin/SwiftshotAgent.dylib bin/SwiftshotAgent-watchOS.dylib bin/SwiftshotNoBoot.dylib bin/SwiftshotNoBoot-watchOS.dylib bin/swiftshot-simhost bin/swiftshot-fold
 
 bin/swiftshot: Package.swift $(wildcard Sources/swiftshot/*.swift) Shared/JobModel.swift Shared/report.html
 	swift build -c release --product swiftshot
@@ -49,13 +49,17 @@ bin/SwiftshotNoBoot-watchOS.dylib: $(NOBOOT_SRC)
 	mkdir -p bin
 	xcrun -sdk watchsimulator clang -target arm64-apple-watchos10.0-simulator -O2 -dynamiclib $(NOBOOT_SRC) $(NOBOOT_LINK) -o $@
 
+bin/swiftshot-fold: Agent/Fold.m
+	mkdir -p bin
+	xcrun --sdk iphonesimulator clang -mios-simulator-version-min=15.0 -fobjc-arc -framework Foundation -framework IOKit $< -o $@
+
 bin/swiftshot-simhost: Agent/SimHost.m
 	mkdir -p bin
 	xcrun clang -fobjc-arc -O2 -framework Foundation -framework Metal Agent/SimHost.m -o $@
 
 install: all android
 	install -d $(PREFIX)/bin
-	install bin/swiftshot bin/SwiftshotAgent.dylib bin/SwiftshotAgent-watchOS.dylib bin/SwiftshotNoBoot.dylib bin/SwiftshotNoBoot-watchOS.dylib bin/swiftshot-simhost $(PREFIX)/bin/
+	install bin/swiftshot bin/SwiftshotAgent.dylib bin/SwiftshotAgent-watchOS.dylib bin/SwiftshotNoBoot.dylib bin/SwiftshotNoBoot-watchOS.dylib bin/swiftshot-simhost bin/swiftshot-fold $(PREFIX)/bin/
 	install bin/swiftshot-android bin/swiftshot-android.jar bin/swiftshot-android-worker.jar bin/swiftshot-desktop-worker.jar $(PREFIX)/bin/
 
 # The Jetpack Compose renderer: a JVM CLI and the workers that run inside the app's classpath
@@ -72,7 +76,7 @@ dist:
 	$(MAKE) all android
 	sed -i '' 's/^let swiftshotVersion = .*/let swiftshotVersion = "dev"/' Sources/swiftshot/Version.swift
 	rm -rf dist && mkdir -p dist/swiftshot/bin
-	cp bin/swiftshot bin/swiftshot-simhost bin/SwiftshotAgent.dylib bin/SwiftshotAgent-watchOS.dylib bin/SwiftshotNoBoot.dylib bin/SwiftshotNoBoot-watchOS.dylib dist/swiftshot/bin/
+	cp bin/swiftshot bin/swiftshot-simhost bin/swiftshot-fold bin/SwiftshotAgent.dylib bin/SwiftshotAgent-watchOS.dylib bin/SwiftshotNoBoot.dylib bin/SwiftshotNoBoot-watchOS.dylib dist/swiftshot/bin/
 	cp bin/swiftshot-android bin/swiftshot-android.jar bin/swiftshot-android-worker.jar bin/swiftshot-desktop-worker.jar dist/swiftshot/bin/
 	cp README.md LICENSE dist/swiftshot/ 2>/dev/null || cp README.md dist/swiftshot/
 	tar -C dist -czf dist/swiftshot-macos-arm64.tar.gz swiftshot

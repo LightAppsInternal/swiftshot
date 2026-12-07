@@ -68,15 +68,58 @@ final class Runner {
         let envKey = platform == .ios ? "SWIFTSHOT_AGENT" : "SWIFTSHOT_WATCH_AGENT"
         if let env = ProcessInfo.processInfo.environment[envKey] { return env }
         // argv[0] is just "swiftshot" when run from PATH; the loader knows the real path.
+        if let path = locate(platform.agentFile) { return path }
+        throw CLIError("\(platform.agentFile) not found next to the swiftshot binary. Run `make` or set \(envKey).")
+    }
+
+    /// A file installed next to the swiftshot binary.
+    static func locate(_ file: String) -> String? {
         let exe = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).resolvingSymlinksInPath()
         let dir = exe.deletingLastPathComponent()
         let candidates = [
-            dir.appendingPathComponent(platform.agentFile),
-            dir.appendingPathComponent("../lib/swiftshot/\(platform.agentFile)"),
-            dir.appendingPathComponent("../../bin/\(platform.agentFile)"),
+            dir.appendingPathComponent(file),
+            dir.appendingPathComponent("../lib/swiftshot/\(file)"),
+            dir.appendingPathComponent("../../bin/\(file)"),
         ]
-        for c in candidates where FileManager.default.fileExists(atPath: c.path) { return c.standardizedFileURL.path }
-        throw CLIError("\(platform.agentFile) not found next to the swiftshot binary. Run `make` or set \(envKey).")
+        return candidates.first { FileManager.default.fileExists(atPath: $0.path) }?.standardizedFileURL.path
+    }
+
+    /// Runs the fold helper in the simulator: `set <pose>`, `rotate <orientation>` or `panels`.
+    func fold(_ udid: String, _ args: [String]) async throws -> String {
+        guard let helper = Self.locate("swiftshot-fold") else { throw CLIError("swiftshot-fold not found next to the swiftshot binary. Run `make`.") }
+        return try await sh(Simctl.cmd(["spawn", udid, helper] + args), stdoutOnly: true)
+    }
+
+    /// The device's built-in panels; `displayId` is what `simctl io --display` takes.
+    struct Panel: Decodable { let displayId: Int; let primary: Bool; let backlightState: String? }
+    func panels(_ udid: String) async throws -> [Panel] {
+        struct Panels: Decodable { let displays: [Panel] }
+        return try JSONDecoder().decode(Panels.self, from: Data(try await fold(udid, ["panels"]).utf8)).displays
+    }
+
+    /// Runs the --fold steps (or others); returns the id of the panel that shows the app.
+    func applyFold(_ udid: String, name: String, steps: [String]? = nil) async -> String? {
+        let steps = steps ?? options.fold
+        var display: String?
+        do {
+            for step in steps {
+                let hinge = ["closed", "half-open", "open"].contains(step)
+                _ = try await fold(udid, hinge ? ["set", step] : ["rotate", step])
+                // Closed shows the cover (primary) panel, open the inner one. The cover
+                // stays lit under swiftshot's app, so wait for the one wanted (10 s at most).
+                for _ in 0..<40 where hinge {
+                    let panel = try await panels(udid).first { $0.primary == (step == "closed") }
+                    display = panel.map { String($0.displayId) }
+                    if panel?.backlightState == "activeOn" { break }
+                    try await Task.sleep(nanoseconds: 250_000_000)
+                }
+                // For the app's new layout and the rotation.
+                try await Task.sleep(nanoseconds: UInt64(options.foldDelay * 1_000_000_000))
+            }
+        } catch {
+            Log.warn("\(name): --fold \(steps.joined(separator: ",")) failed: \(error)")
+        }
+        return display
     }
 
     var outputDir: String { URL(fileURLWithPath: options.output).standardizedFileURL.path }
@@ -636,6 +679,8 @@ final class Runner {
     func runOnDevice(type: SimDeviceType, profile: DeviceProfile, runtime: SimRuntime, target: Target, shutdownAfter: Bool = false) async throws {
         let app = target.app
         let device = try await prepare(type: type, runtime: runtime, suffix: "", app: app, statusBar: true)
+        // Only a device with two panels (iPhone Duo) takes the --fold steps.
+        let foldable = options.fold.isEmpty ? false : try await panels(device.udid).count > 1
         for language in options.languages {
           // A second attempt after a reboot when SpringBoard never hid the home grabber (such
           // captures show it: a long-running simulator was seen to stop reporting touch idleness)
@@ -696,11 +741,12 @@ final class Runner {
                         FileManager.default.createFile(atPath: (control as NSString).appendingPathComponent("\(next).done"), contents: nil)
                         continue
                     }
+                    let display = foldable ? await self.applyFold(device.udid, name: type.name) : nil
                     // Until two grabs agree: SpringBoard is still animating its own chrome right
                     // after a launch (a cold boot's Wi-Fi).
                     var previous: Data?
                     for _ in 0..<8 {
-                        do { try await Simctl.screenshot(device.udid, to: path) } catch {
+                        do { try await Simctl.screenshot(device.udid, to: path, display: display) } catch {
                             Log.warn("\(type.name): screenshot \(next) failed: \(error)")
                             grabFailed.set(); try? FileManager.default.removeItem(atPath: path); break
                         }
@@ -715,6 +761,9 @@ final class Runner {
                             _ = try? await sh(["sips", "-r", "270", path])
                         }
                     }
+                    // Each shot's steps start from the pose the run starts in, not the last shot's: a
+                    // Duo left open in landscape would open straight into it and skip portrait.
+                    if foldable { _ = await self.applyFold(device.udid, name: type.name, steps: ["portrait", "closed"]) }
                     FileManager.default.createFile(atPath: (control as NSString).appendingPathComponent("\(next).done"), contents: nil)
                 }
             }
@@ -758,6 +807,11 @@ final class Runner {
             Log.success("\(runtime.name) · \(language) · \(type.name): \(checked.shots.count) shots in \(ms(since: t))")
             break
           }
+        }
+        // Back to the pose a run without --fold expects.
+        if foldable {
+            _ = try? await fold(device.udid, ["set", "closed"])
+            _ = try? await fold(device.udid, ["rotate", "portrait"])
         }
         if options.shutdownAfter || shutdownAfter { try? await Simctl.shutdown(device.udid) }
     }
@@ -829,6 +883,7 @@ final class Runner {
                     group.addTask {
                       do { try await slots.run {
                         let device = try await self.prepare(type: type, runtime: runtime, suffix: "", app: app)
+                        if !self.options.fold.isEmpty, try await self.panels(device.udid).count > 1 { _ = await self.applyFold(device.udid, name: type.name) }
                         // Shut down (and, in a throwaway device set like CI's full sweep, deleted:
                         // every booted device keeps gigabytes, and all types × runtimes fill a hosted
                         // runner's disk) before the slot goes to the next device, also when the launch fails.

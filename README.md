@@ -436,6 +436,12 @@ flowchart LR
 `--mode device` renders in booted simulators instead and is the reference: CI checks the output is
 pixel identical.
 
+On iPhone Duo, `--mode device --fold <steps>` moves the hinge (`closed`, `half-open`, `open`) and turns
+the device (`portrait`, `landscape-left`, `landscape-right`, `portrait-upside-down`) before each
+shot, in order, and captures the lit panel: `--fold open,portrait` is the open Duo in landscape,
+`--fold open,landscape-left` in portrait, `--fold closed,open` unfolds a screen shown closed. `--fold-delay <seconds>` sets the wait after each
+step (1 by default).
+
 **Android**
 
 ```mermaid

@@ -28,8 +28,11 @@ public func SwiftshotAgentStart() {
         return
     }
     // Fires once the app's first scene is in the foreground; the agent then owns the process.
+    // The job runs from a run loop block, not from this main-queue one: the main queue is serial,
+    // so while it ran the app took no scene update, and an iPhone Duo's unfold (--fold) never
+    // moved it to the inner panel.
     _ = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-        MainActor.assumeIsolated { AgentRunner.startOnce(jobPath: jobPath) }
+        RunLoop.main.perform { MainActor.assumeIsolated { AgentRunner.startOnce(jobPath: jobPath) } }
     }
 }
 

@@ -254,7 +254,11 @@ enum Simctl {
         Log.warn("grab hung; report in \(file)")
     }
 
-    static func screenshot(_ udid: String, to path: String) async throws {
+    static func screenshot(_ udid: String, to path: String, display: String? = nil) async throws {
+        if let display {
+            try await sh(Simctl.cmd(["io", udid, "screenshot", "--type=png", "--display=\(display)", path]), timeout: grabTimeout, onTimeout: { hangReport(pid: $0, grab: path) })
+            return
+        }
         // A device with a second display (iPhone Duo's inner screen): some simctl builds refuse to
         // choose, others (CoreSimulator 1174) pick the other one ("Defaulting to display …
         // LCD-1": a black 2007×2853 grab). iOS 26.5 rejects --display, so it's only passed then.
