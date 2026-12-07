@@ -106,6 +106,7 @@ Each rule matches previews by name or `*` glob. The first matching rule wins. iO
 | `preview` | name or glob |
 | `appearances`, `languages`, `devices`, `ios_versions`, `text_sizes` | replace the global list for this preview |
 | `full_length` | `true` / `false` |
+| `scroll` | `"end"`, or an offset in points: scroll the main scroll view before the capture |
 | `delay` | seconds |
 | `skip` | `true` leaves the preview out |
 | `frame` | `plain`, `appstore` or `none` for this preview |

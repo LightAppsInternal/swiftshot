@@ -289,6 +289,9 @@ final class AgentRunner {
                     settle(frames: job.settleFrames, delay: job.delay(for: preview.name))
                     if NoBoot.enabled { NoBoot.finishLayout(of: vc, in: window, settle: { self.settle(frames: 2, delay: 0) }) }
                     if ProcessInfo.processInfo.environment["SWIFTSHOT_DEBUG"] != nil { dumpPresentation(vc, window) }
+                    if preview.layout.kind.isDevice, let target = job.scroll(for: preview.name) {
+                        scroll(vc, in: window, to: target, name: preview.name)
+                    }
                     if preview.layout.kind.isDevice && job.fullLength(for: preview.name) {
                         geo.size = growToContent(of: vc, in: window, size: geo.size, scale: device.scale, name: preview.name)
                     }
@@ -450,6 +453,25 @@ final class AgentRunner {
             settle(frames: job.settleFrames, delay: 0)
         }
         return size
+    }
+
+    /// Scrolls the largest visible scroll view to its end, or to an offset in points. Lists that
+    /// size their cells while they scroll grow on the way, so it repeats until the offset holds.
+    func scroll(_ vc: UIViewController, in window: UIWindow, to target: String, name: String) {
+        func scrollViews(_ v: UIView) -> [UIScrollView] { (v as? UIScrollView).map { [$0] } ?? v.subviews.flatMap(scrollViews) }
+        guard let scroll = scrollViews(vc.view).filter({ !$0.isHidden && $0.bounds.height > 0 })
+                .max(by: { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }) else {
+            log("warning: \(name): no scroll view to scroll"); return
+        }
+        for _ in 0..<8 {
+            let inset = scroll.adjustedContentInset
+            let end = max(-inset.top, scroll.contentSize.height + inset.bottom - scroll.bounds.height)
+            let y = target == "end" ? end : min(-inset.top + (Double(target) ?? 0), end)
+            if abs(scroll.contentOffset.y - y) < 0.5 { break }
+            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: y), animated: false)
+            window.setNeedsLayout(); window.layoutIfNeeded()
+            settle(frames: job.settleFrames, delay: 0)
+        }
     }
 
     /// UIKit can add host-specific insets (status bar) on top of the window's. Measure what the

@@ -100,6 +100,8 @@ struct ScreenRule: Codable {
     var iosVersions: [String]?
     var textSizes: [String]?
     var fullLength: Bool?
+    /// Scroll the screen's main scroll view before the capture: "end", or an offset in points.
+    var scroll: String?
     var delay: Double?
     var skip: Bool?
     /// Device frame for these previews: "plain", "appstore" or "none" (host only).
@@ -107,7 +109,7 @@ struct ScreenRule: Codable {
 
     enum CodingKeys: String, CodingKey {
         case preview, appearances, languages, devices, iosVersions = "ios_versions", textSizes = "text_sizes",
-             fullLength = "full_length", delay, skip, frame
+             fullLength = "full_length", scroll, delay, skip, frame
     }
 
     func matches(_ name: String) -> Bool { globMatch(preview, name) }
@@ -190,6 +192,8 @@ struct Job: Codable {
     }
 
     func fullLength(for preview: String) -> Bool { rule(for: preview)?.fullLength ?? fullLength ?? false }
+
+    func scroll(for preview: String) -> String? { rule(for: preview)?.scroll }
 
     func delay(for preview: String) -> Double { rule(for: preview)?.delay ?? settleDelay }
 }
