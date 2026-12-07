@@ -61,10 +61,12 @@ MATRIX
                                           size). Non-default sizes get a "-<size>" file name suffix.
   --full-length                           Grow full-screen previews to their scroll view's whole content
                                           (long lists, forms); per screen: full_length=true
-  --fold "closed,open"                    iPhone Duo, device mode: before each shot, move the hinge (closed,
-                                          half-open, open) and turn the device (portrait, landscape-left,
+  --fold "closed,open"                    iPhone Duo: before each shot, move the hinge (closed, half-open,
+                                          open) and turn the device (portrait, landscape-left,
                                           landscape-right, portrait-upside-down) in this order; the lit
-                                          panel is captured
+                                          panel is captured. Without a simulator the screen is resized
+                                          through the poses (closed portrait, open portrait or
+                                          landscape-left only)
   --fold-delay <seconds>                  Wait after each --fold step, for the app's new layout (default 1)
   --previews "Welcome,Onboarding*"        Only these previews (glob); default: all
 

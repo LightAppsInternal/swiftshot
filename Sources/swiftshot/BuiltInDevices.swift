@@ -35,6 +35,13 @@ enum BuiltInDevices {
     /// Devices whose UIKit point size isn't panel pixels / scale: the "mini" phones lay out at
     /// 375×812 pt @3x and the system downsamples to the 1080×2340 px panel (native scale 2.88).
     /// Rendering at 375×812 pt with scale 2.88 gives the panel-sized image directly (measured).
+    /// iPhone Duo's inner panel by orientation (`calibrate --fold open,<orientation>`, iOS 27.2):
+    /// size, safe area and the display data that differ from the cover. Portrait has the rail.
+    static let duoInner: [String: (width: Double, height: Double, safeArea: Insets, cornerInsets: [Double], screenPeriphery: Insets, rail: Bool)] = [
+        "portrait": (951, 669, Insets(top: 0, left: 0, bottom: 34, right: 84), [0, 0, 0, 0, 0, 0, 84, 124], Insets(top: 0, left: 50.666666666666664, bottom: 0, right: 50.666666666666664), true),
+        "landscape-left": (669, 951, Insets(top: 82, left: 0, bottom: 34, right: 0), [0, 0, 0, 0, 0, 0, 144, 82], Insets(top: 50.666666666666664, left: 0, bottom: 50.666666666666664, right: 0), false),
+    ]
+
     static let logicalSize: [String: (width: Double, height: Double)] = [
         "iPhone 13 mini": (375, 812),
         "iPhone 12 mini": (375, 812),

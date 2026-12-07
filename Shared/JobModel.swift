@@ -71,6 +71,11 @@ struct DeviceProfile: Codable {
     /// The system's default Dynamic Type size on this model (watches differ by case size, e.g.
     /// 46 mm: XL), as UIContentSizeCategory raw value. Rendering without a booted device uses it.
     var contentSizeCategory: String? = nil
+    /// Size classes (UIUserInterfaceSizeClass raw values: horizontal, vertical) when the size
+    /// doesn't tell them (iPhone Duo's inner panel: regular in both).
+    var sizeClasses: [Int]? = nil
+    /// Poses the screen passes through first, each laid out in turn (`--fold` without a simulator).
+    var transitions: [DeviceProfile]? = nil
 
     /// Devices rendered on the same host must share the native scale, otherwise text, symbols and
     /// glass are rasterized at the host's scale. iPhones and iPads of one scale share a host

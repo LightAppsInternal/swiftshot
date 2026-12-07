@@ -440,7 +440,8 @@ On iPhone Duo, `--mode device --fold <steps>` moves the hinge (`closed`, `half-o
 the device (`portrait`, `landscape-left`, `landscape-right`, `portrait-upside-down`) before each
 shot, in order, and captures the lit panel: `--fold open,portrait` is the open Duo in landscape,
 `--fold open,landscape-left` in portrait, `--fold closed,open` unfolds a screen shown closed. `--fold-delay <seconds>` sets the wait after each
-step (1 by default).
+step (1 by default). Without `--mode device`, `--fold` resizes the same screen through the poses, as
+a fold or an unfold does: closed in portrait, and open in portrait or `landscape-left` only.
 
 **Android**
 

@@ -141,6 +141,33 @@ enum DeviceCatalog {
                               safeArea: portrait, landscapeSafeArea: landscape, cornerRadius: screen.corner)), "heuristic")
     }
 
+    /// The --fold steps as iPhone Duo poses without a simulator: the last pose, with the ones
+    /// before it (from the closed one a run starts in) as its transitions.
+    static func folded(_ cover: DeviceProfile, steps: [String]) throws -> DeviceProfile {
+        var hinge = "closed", orientation = "portrait"
+        var poses = [("closed", cover)]
+        for step in steps {
+            if ["closed", "half-open", "open"].contains(step) { hinge = step } else { orientation = step }
+            let key = hinge == "closed" ? (orientation == "portrait" ? "closed" : nil) : BuiltInDevices.duoInner[orientation] != nil ? orientation : nil
+            guard let key else {
+                throw CLIError("--fold \(steps.joined(separator: ",")): without a simulator a Duo is closed in portrait, or open in portrait or landscape-left (or use --mode device)")
+            }
+            if key == poses.last!.0 { continue }
+            var pose = cover
+            if let d = BuiltInDevices.duoInner[key] {
+                pose.width = d.width; pose.height = d.height; pose.safeArea = d.safeArea; pose.landscapeSafeArea = .zero
+                pose.cornerRadii = nil; pose.sizeClasses = [2, 2]
+                pose.display?.cornerInsets = d.cornerInsets; pose.display?.screenPeriphery = d.screenPeriphery
+                pose.display?.cameraRegion = [21, 215.66666666666666, 37, 57.99999999999997]
+                if !d.rail { pose.display?.statusBarAxis = 0; pose.display?.verticalBarAllowed = 2; pose.display?.verticalBarEdge = 0 }
+            }
+            poses.append((key, pose))
+        }
+        var last = poses.removeLast().1
+        if !poses.isEmpty { last.transitions = poses.map(\.1) }
+        return last
+    }
+
     /// Display data for no-boot rendering: "<name>@<major>" overrides "<name>".
     static func builtInDisplay(_ name: String, runtime: String) -> DisplayInfo? {
         let major = runtime.split(separator: ".").first.map(String.init) ?? runtime

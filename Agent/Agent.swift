@@ -188,6 +188,10 @@ final class AgentRunner {
             window.traitOverrides.horizontalSizeClass = .compact
             window.traitOverrides.verticalSizeClass = .regular
         }
+        if let classes = device.sizeClasses, classes.count == 2 {
+            window.traitOverrides.horizontalSizeClass = UIUserInterfaceSizeClass(rawValue: classes[0]) ?? .unspecified
+            window.traitOverrides.verticalSizeClass = UIUserInterfaceSizeClass(rawValue: classes[1]) ?? .unspecified
+        }
     }
 
     /// Let SwiftUI/UIKit commit layout and rendering: spin the run loop for a few frames.
@@ -243,10 +247,15 @@ final class AgentRunner {
                   for textSize in job.textSizes(for: preview.name) { autoreleasepool {
                     let t0 = now()
                     DeviceIdiom.current = device.idiom == "pad" ? .pad : .phone
-                    NoBoot.screen = device
-                    func rect(_ r: [Double]?) -> CGRect { r.flatMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil } ?? .null }
-                    swiftshot_set_exclusion_rect(rect(device.display?.exclusionArea), rect(device.display?.cameraRegion ?? device.display?.exclusionArea))
-                    if let corners = device.display?.cornerInsets, corners.count == 8 { corners.withUnsafeBufferPointer { swiftshot_set_corner_insets($0.baseAddress) } } else { swiftshot_set_corner_insets(nil) }
+                    // --fold without a simulator: the screen goes through the poses before the last one.
+                    let poses = preview.layout.kind.isDevice ? (device.transitions ?? []) + [device] : [device]
+                    func use(_ device: DeviceProfile) {
+                        NoBoot.screen = device
+                        func rect(_ r: [Double]?) -> CGRect { r.flatMap { $0.count == 4 ? CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) : nil } ?? .null }
+                        swiftshot_set_exclusion_rect(rect(device.display?.exclusionArea), rect(device.display?.cameraRegion ?? device.display?.exclusionArea))
+                        if let corners = device.display?.cornerInsets, corners.count == 8 { corners.withUnsafeBufferPointer { swiftshot_set_corner_insets($0.baseAddress) } } else { swiftshot_set_corner_insets(nil) }
+                    }
+                    use(poses[0])
                     defer { DeviceIdiom.current = nil }
                     ServerCapture.composeMark?()
                     guard let vc = controller(fromBody: preview.body()) else {
@@ -254,9 +263,9 @@ final class AgentRunner {
                         result.shotErrors = (result.shotErrors ?? []) + [ShotError(id: job.shotId(file), message: "\(preview.name): could not build preview body")]
                         return
                     }
-                    var geo = geometry(for: preview, on: device)
+                    var geo = geometry(for: preview, on: poses[0])
                     let window = makeWindow()
-                    applyTraits(window, device: device, appearance: appearance, textSize: textSize, size: geo.size)
+                    applyTraits(window, device: poses[0], appearance: appearance, textSize: textSize, size: geo.size)
 
                     switch preview.layout.kind {
                     case .device:
@@ -290,6 +299,22 @@ final class AgentRunner {
                         log("\(preview.name) \(device.name): UIDevice idiom \(UIDevice.current.userInterfaceIdiom.rawValue) window safe \(window.safeAreaInsets) view safe \(vc.view.safeAreaInsets) additional \(vc.additionalSafeAreaInsets) frame \(window.frame) vcframe \(vc.view.frame)")
                     }
                     settle(frames: job.settleFrames, delay: job.delay(for: preview.name))
+                    // The next poses resize the same screen in place, as a fold or an unfold does.
+                    for pose in poses.dropFirst() {
+                        use(pose)
+                        geo = geometry(for: preview, on: pose)
+                        applyTraits(window, device: pose, appearance: appearance, textSize: textSize, size: geo.size)
+                        window.forcedSafeArea = geo.safeArea
+                        window.frame = CGRect(origin: offscreenOrigin, size: geo.size)
+                        // The scene keeps its first geometry (the floating tab bar lays out by it) until its metrics are recomputed.
+                        if let scene = window.windowScene, let m = class_getInstanceMethod(type(of: scene), NSSelectorFromString("_computeMetrics:withTransitionContext:")) {
+                            typealias Compute = @convention(c) (AnyObject, Selector, Bool, AnyObject?) -> Void
+                            unsafeBitCast(method_getImplementation(m), to: Compute.self)(scene, method_getName(m), true, nil)
+                        }
+                        window.layoutIfNeeded()
+                        correctSafeArea(of: vc, to: geo.safeArea, in: window)
+                        settle(frames: job.settleFrames, delay: job.delay(for: preview.name))
+                    }
                     if NoBoot.enabled { NoBoot.finishLayout(of: vc, in: window, settle: { self.settle(frames: 2, delay: 0) }) }
                     if ProcessInfo.processInfo.environment["SWIFTSHOT_DEBUG"] != nil { dumpPresentation(vc, window) }
                     if preview.layout.kind.isDevice, let target = job.scroll(for: preview.name) {
@@ -786,7 +811,7 @@ enum SystemChrome {
     static func statusBar(over window: UIWindow, root: UIViewController, size: CGSize, in chrome: UIWindow) -> UIView? {
         // A rail (iPhone Duo: no top inset) lays its items out in the bar's full height.
         let height = window.safeAreaInsets.top > 0 ? window.safeAreaInsets.top : size.height
-        guard size.width < size.height || NoBoot.screen?.idiom == "pad", let probe = makeBar(over: chrome, width: size.width, height: height, style: 0) else { return nil }
+        guard size.width < size.height || NoBoot.screen?.idiom == "pad" || NoBoot.screen?.display?.statusBarAxis == 1, let probe = makeBar(over: chrome, width: size.width, height: height, style: 0) else { return nil }
         let container = UIView(frame: probe.frame)
         container.isUserInteractionEnabled = false
         chrome.addSubview(container)
@@ -897,6 +922,9 @@ enum SystemChrome {
         guard let makeSpec, let bar = makeSpec(specForScreen(), CGRect(origin: .zero, size: CGSize(width: width, height: height)), UIScreen.main) else { return nil }
         bar.isHidden = true
         window.addSubview(bar)
+        // The Duo's bar lays out along the screen's status bar axis (0 horizontal, 1 vertical
+        // rail); its own default is the rail. Preferred axis takes UIAxis: 1 horizontal, 2 vertical.
+        if let axis = NoBoot.screen?.display?.statusBarAxis, bar.responds(to: NSSelectorFromString("setPreferredAxis:")) { bar.setValue(axis == 0 ? 1 : 2, forKey: "preferredAxis") }
         bar.layoutIfNeeded()
         // The style is decided here (styles(for:)); the bar's own luma tracking would decide late
         // and from a partly drawn screen.
