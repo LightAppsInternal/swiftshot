@@ -107,6 +107,11 @@ struct ScreenRule: Codable {
     var fullLength: Bool?
     /// Scroll the screen's main scroll view before the capture: "end", or an offset in points.
     var scroll: String?
+    /// Steps before the capture, in order: tap an element (its accessibility label or identifier,
+    /// "#N" for the Nth match), or "longpress:<target>" to open its context menu. One string or a list.
+    var tap: Steps?
+    /// Long-press an element after the taps to open its context menu: label or identifier, "#N" too.
+    var longPress: String?
     var delay: Double?
     var skip: Bool?
     /// Device frame for these previews: "plain", "appstore" or "none" (host only).
@@ -114,10 +119,27 @@ struct ScreenRule: Codable {
 
     enum CodingKeys: String, CodingKey {
         case preview, appearances, languages, devices, iosVersions = "ios_versions", textSizes = "text_sizes",
-             fullLength = "full_length", scroll, delay, skip, frame
+             fullLength = "full_length", scroll, tap, longPress = "longpress", delay, skip, frame
     }
 
     func matches(_ name: String) -> Bool { globMatch(preview, name) }
+}
+
+/// Steps that a config can also give as one string.
+struct Steps: Codable {
+    var list: [String]
+
+    init(_ list: [String]) { self.list = list }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        list = try (try? c.decode([String].self)) ?? [c.decode(String.self)]
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(list)
+    }
 }
 
 func globMatch(_ pattern: String, _ name: String) -> Bool {
@@ -199,6 +221,12 @@ struct Job: Codable {
     func fullLength(for preview: String) -> Bool { rule(for: preview)?.fullLength ?? fullLength ?? false }
 
     func scroll(for preview: String) -> String? { rule(for: preview)?.scroll }
+
+    /// The steps before the capture: the taps in order, then the long-press.
+    func steps(for preview: String) -> [String] {
+        guard let rule = rule(for: preview) else { return [] }
+        return (rule.tap?.list ?? []) + (rule.longPress.map { ["longpress:" + $0] } ?? [])
+    }
 
     func delay(for preview: String) -> Double { rule(for: preview)?.delay ?? settleDelay }
 }

@@ -235,7 +235,8 @@ struct Options: Codable {
     PER SCREENSHOT
       --screen "<preview>: key=v1,v2 key=v"     Override settings for previews matching <preview> (glob), repeatable.
                                               keys: appearances, languages, devices, ios, text_sizes, full_length,
-                                              scroll (end or points), delay, skip, frame
+                                              scroll (end or points), tap and longpress (label or id, #N for the
+                                              Nth, or x,y in points; each one more step, in order), delay, skip, frame
                                               e.g. --screen "Welcome: appearances=light,dark languages=en-US"
                                               (or a "screens" array in the JSON config; first match wins)
 
@@ -477,6 +478,7 @@ struct Options: Codable {
             options.frame = nil
             for k in options.screens.indices { options.screens[k].frame = nil }
         }
+        if options.mode == .device && options.screens.contains(where: { $0.tap != nil || $0.longPress != nil }) { throw UsageError("tap and longpress work without a simulator only (drop --mode device)") }
         return options
     }
 }
@@ -490,8 +492,15 @@ func validateTextSizes(_ sizes: [String]) throws {
 func parseScreenRule(_ text: String) throws -> ScreenRule {
     guard let colon = text.firstIndex(of: ":") else { throw CLIError("--screen expects \"<preview>: key=value ...\"") }
     var rule = ScreenRule(preview: text[..<colon].trimmingCharacters(in: .whitespaces))
+    var last = ""
     for pair in text[text.index(after: colon)...].split(separator: " ") where !pair.isEmpty {
         let kv = pair.split(separator: "=", maxSplits: 1).map(String.init)
+        // A label with spaces: tap=Sign in
+        if kv.count == 1, last == "tap" || last == "longpress", var steps = rule.tap?.list, !steps.isEmpty {
+            steps[steps.count - 1] += " " + pair
+            rule.tap = Steps(steps); continue
+        }
+        last = kv[0]
         guard kv.count == 2 else { throw CLIError("--screen: bad setting '\(pair)'") }
         let values = kv[1].split(separator: ",").map(String.init)
         switch kv[0] {
@@ -504,6 +513,9 @@ func parseScreenRule(_ text: String) throws -> ScreenRule {
         case "scroll":
             guard kv[1] == "end" || Double(kv[1]) != nil else { throw CLIError("--screen: scroll is end or an offset in points") }
             rule.scroll = kv[1]
+        // Each tap and longpress is one more step, in the order written
+        case "tap": rule.tap = Steps((rule.tap?.list ?? []) + [kv[1]])
+        case "longpress": rule.tap = Steps((rule.tap?.list ?? []) + ["longpress:" + kv[1]])
         case "delay": rule.delay = Double(kv[1])
         case "skip": rule.skip = kv[1] == "true"
         case "frame": _ = try Options.frameMode(kv[1]); rule.frame = kv[1].lowercased()

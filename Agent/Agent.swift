@@ -320,6 +320,15 @@ final class AgentRunner {
                     if preview.layout.kind.isDevice, let target = job.scroll(for: preview.name) {
                         scroll(vc, in: window, to: target, name: preview.name)
                     }
+                    for step in preview.layout.kind.isDevice ? job.steps(for: preview.name) : [] {
+                        if step.hasPrefix("longpress:") {
+                            longPress(String(step.dropFirst("longpress:".count)), in: window, name: preview.name)
+                        } else {
+                            tap(step, in: window, name: preview.name)
+                        }
+                        // Accessibility and the tap lay the window out again: finish it again (Duo's floating bar).
+                        if NoBoot.enabled { NoBoot.finishLayout(of: vc, in: window, settle: { self.settle(frames: 2, delay: 0) }) }
+                    }
                     if preview.layout.kind.isDevice && job.fullLength(for: preview.name) {
                         geo.size = growToContent(of: vc, in: window, size: geo.size, scale: device.scale, name: preview.name)
                     }
@@ -482,6 +491,137 @@ final class AgentRunner {
         }
         return size
     }
+
+    /// The element on screen with this accessibility label or identifier, or with this text in a
+    /// UIKit label or button ("More", or "More#2" for the second from the top), and its center in
+    /// the window. Or a point in the window ("120,300").
+    func element(_ target: String, in window: UIWindow, name: String, for verb: String) -> (NSObject, CGPoint)? {
+        // Accessibility lists nothing inside a SwiftUI ScrollView: a point reaches it
+        let xy = target.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        if xy.count == 2 { return (window, CGPoint(x: xy[0], y: xy[1])) }
+        var label = target, index = 1
+        if let hash = target.lastIndex(of: "#"), let n = Int(target[target.index(after: hash)...]), n > 0 {
+            label = String(target[..<hash]); index = n
+        }
+        enableAccessibility(in: window)
+        func elements(_ o: NSObject, _ depth: Int) -> [NSObject] {
+            guard depth < 40 else { return [] }
+            var out = [o]
+            if let v = o as? UIView { out += v.subviews.flatMap { elements($0, depth + 1) } }
+            if let list = o.accessibilityElements as? [NSObject] { out += list.filter { $0 !== o }.flatMap { elements($0, depth + 1) } }
+            let n = o.accessibilityElementCount()
+            if n > 0 && n != NSNotFound { out += (0..<n).compactMap { o.accessibilityElement(at: $0) as? NSObject }.flatMap { elements($0, depth + 1) } }
+            return out
+        }
+        // A plain UIView reports no accessibility frame until UIKit's accessibility bundle hooks in.
+        func frame(_ o: NSObject) -> CGRect {
+            (o as? UIView).map { $0.convert($0.bounds, to: window) } ?? window.convert(o.accessibilityFrame, from: window.screen.coordinateSpace)
+        }
+        // The view an element belongs to: itself, or the view that holds its accessibility container.
+        func owner(_ o: NSObject) -> UIView? {
+            var c: Any? = o
+            for _ in 0..<40 {
+                if let v = c as? UIView { return v }
+                let get = NSSelectorFromString("accessibilityContainer")
+                guard let o = c as? NSObject, o.responds(to: get) else { return nil }
+                c = o.perform(get)?.takeUnretainedValue()
+            }
+            return nil
+        }
+        // On screen: a touch at its center lands on it, not on a menu, alert or sheet above it.
+        func onScreen(_ o: NSObject, _ rect: CGRect) -> Bool {
+            guard let hit = window.hitTest(CGPoint(x: rect.midX, y: rect.midY), with: nil) else { return false }
+            // An element whose view is unknown counts as on screen.
+            guard let view = owner(o) else { return true }
+            return hit.isDescendant(of: view) || view.isDescendant(of: hit)
+        }
+        let found = elements(window, 0)
+            // UIKit's accessibility bundle does not hook in without a display: a UIKit label's or
+            // button's text is not its accessibility label (menu items, alert buttons).
+            .filter { $0.accessibilityLabel == label || ($0 as? UIAccessibilityIdentification)?.accessibilityIdentifier == label
+                || ($0 as? UIButton)?.currentTitle == label || ($0 as? UILabel)?.text == label }
+            .map { ($0, frame($0)) }
+            .filter { !$0.1.isEmpty && onScreen($0.0, $0.1) }
+        // One element shows up as its view, its label and its container's element: keep the largest.
+        var matches: [(NSObject, CGRect)] = []
+        for m in found.sorted(by: { $0.1.width * $0.1.height > $1.1.width * $1.1.height })
+            where !matches.contains(where: { $0.1.contains(CGPoint(x: m.1.midX, y: m.1.midY)) }) {
+            matches.append(m)
+        }
+        matches.sort { ($0.1.minY, $0.1.minX) < ($1.1.minY, $1.1.minX) }
+        guard index <= matches.count else { log("warning: \(name): \(verb) \(target): \(matches.count) element(s) labeled \(label) on screen"); return nil }
+        let (element, rect) = matches[index - 1]
+        return (element, CGPoint(x: rect.midX, y: rect.midY))
+    }
+
+    /// Taps the element with this label, identifier or text. No touch reaches a window without a
+    /// display, so the tap does what the touch would: runs the menu item's action, opens the
+    /// control's menu, sends its action, or activates the element.
+    func tap(_ target: String, in window: UIWindow, name: String) {
+        guard let (element, point) = self.element(target, in: window, name: name, for: "tap") else { return }
+        // A menu item: close the menu and run its action, as UIKit does when a touch picks it.
+        var cell = element as? UIView
+        while let v = cell, !(v is UICollectionViewCell) { cell = v.superview }
+        var menu = cell?.superview
+        let elementAt = NSSelectorFromString("elementAtIndexPath:")
+        while let v = menu, !v.responds(to: elementAt) { menu = v.superview }
+        if let cell = cell as? UICollectionViewCell, let path = (cell.superview as? UICollectionView)?.indexPath(for: cell),
+           let action = menu?.perform(elementAt, with: path)?.takeUnretainedValue() as? UIAction {
+            openMenu?.dismissMenu()
+            settle(frames: 30, delay: 0.5)
+            action.perform(NSSelectorFromString("performWithSender:target:"), with: nil, with: nil)
+            return settle(frames: 30, delay: 1)
+        }
+        func views(_ v: UIView) -> [UIView] { v.isHidden ? [] : [v] + v.subviews.flatMap(views) }
+        let control = views(window).compactMap { $0 as? UIControl }.filter { $0.isEnabled && $0.convert($0.bounds, to: window).contains(point) }
+            .min { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
+        if let control, control.showsMenuAsPrimaryAction, let menu = control.contextMenuInteraction {
+            presentMenu(menu, at: control.convert(point, from: window))
+        } else if let control {
+            control.sendActions(for: .primaryActionTriggered)
+            control.sendActions(for: .touchUpInside)
+        } else if !element.accessibilityActivate() {
+            log("warning: \(name): tap \(target): the element did not respond")
+        }
+        settle(frames: 30, delay: 1)
+    }
+
+    /// Long-presses the element with this label or identifier: opens the context menu of the
+    /// smallest view under it that has one (a .contextMenu, a UIContextMenuInteraction).
+    func longPress(_ target: String, in window: UIWindow, name: String) {
+        guard let (_, point) = element(target, in: window, name: name, for: "longpress") else { return }
+        func views(_ v: UIView) -> [UIView] { v.isHidden ? [] : [v] + v.subviews.flatMap(views) }
+        let menus = views(window).filter { $0.convert($0.bounds, to: window).contains(point) }
+            .sorted { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
+            .flatMap { view in view.interactions.compactMap { $0 as? UIContextMenuInteraction }.map { (view, $0) } }
+        guard let (view, menu) = menus.first else { return log("warning: \(name): longpress \(target): no context menu under the element") }
+        presentMenu(menu, at: view.convert(point, from: window))
+        settle(frames: 30, delay: 1)
+    }
+
+    /// The menu that a tap or long-press opened, for a menu item's tap to close.
+    weak var openMenu: UIContextMenuInteraction?
+
+    func presentMenu(_ menu: UIContextMenuInteraction, at point: CGPoint) {
+        openMenu = menu
+        guard let present = class_getInstanceMethod(type(of: menu), NSSelectorFromString("_presentMenuAtLocation:")) else { return }
+        typealias Present = @convention(c) (AnyObject, Selector, CGPoint) -> Void
+        unsafeBitCast(method_getImplementation(present), to: Present.self)(menu, method_getName(present), point)
+    }
+
+    /// Accessibility elements (SwiftUI's above all) exist only while an assistive technology is on.
+    func enableAccessibility(in window: UIWindow) {
+        guard !Self.accessibilityEnabled, let ax = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW) else { return }
+        Self.accessibilityEnabled = true
+        typealias Enable = @convention(c) (Bool) -> Void
+        for name in ["_AXSApplicationAccessibilitySetEnabled", "_AXSSetAutomationEnabled"] {
+            if let f = dlsym(ax, name) { unsafeBitCast(f, to: Enable.self)(true) }
+        }
+        for bundle in ["UIKit", "SwiftUI"] { dlopen("/System/Library/AccessibilityBundles/\(bundle).axbundle/\(bundle)", RTLD_NOW) }
+        window.setNeedsLayout(); window.layoutIfNeeded()
+        settle(frames: 10, delay: 0.2)
+    }
+    nonisolated(unsafe) static var accessibilityEnabled = false
 
     /// Scrolls the largest visible scroll view to its end, or to an offset in points. Lists that
     /// size their cells while they scroll grow on the way, so it repeats until the offset holds.

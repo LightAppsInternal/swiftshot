@@ -107,6 +107,8 @@ Each rule matches previews by name or `*` glob. The first matching rule wins. iO
 | `appearances`, `languages`, `devices`, `ios_versions`, `text_sizes` | replace the global list for this preview |
 | `full_length` | `true` / `false` |
 | `scroll` | `"end"`, or an offset in points: scroll the main scroll view before the capture |
+| `tap` | an accessibility label or identifier, or the text of a UIKit label or button such as a menu item or an alert button (`"More"`, `"More#2"` for the second from the top on screen): tap it before the capture, e.g. to show a menu. A menu button opens its menu, a menu item runs its action, a control gets its action, other elements are activated. Only what is on screen counts, not what a menu or an alert covers. Without a simulator only. A point `"120,300"` reaches what accessibility does not list, such as the content of a SwiftUI `ScrollView`. A list taps in order, e.g. a menu item after its menu: `["More#2", "Delete"]`. A step `"longpress:<target>"` long-presses instead |
+| `longpress` | the same targets as `tap`: open the context menu (`.contextMenu`, `UIContextMenuInteraction`) of the view under it before the capture, after the taps. Without a simulator only |
 | `delay` | seconds |
 | `skip` | `true` leaves the preview out |
 | `frame` | `plain`, `appstore` or `none` for this preview |
@@ -118,6 +120,8 @@ swiftshot --screen "Welcome: appearances=light,dark" \
           --screen "Stats: languages=de-DE,ja devices=iPad*" \
           --screen "Debug*: skip=true"
 ```
+
+Each `tap=` and `longpress=` there is one more step, in the order written: `--screen "Row: longpress=Row#1 tap=Delete"`.
 
 ## Previews
 

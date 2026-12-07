@@ -327,7 +327,7 @@ Or in `swiftshot.json`:
 ```
 
 Keys: `appearances`, `languages`, `devices`, `full_length`, `delay`, `skip`; on iOS also `scroll`,
-`ios_versions` and `text_sizes`, on Android `font_scales`.
+`tap`, `longpress`, `ios_versions` and `text_sizes`, on Android `font_scales`.
 
 ### Previews
 
