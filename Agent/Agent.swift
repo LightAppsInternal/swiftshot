@@ -584,6 +584,32 @@ final class AgentRunner {
             log("warning: \(name): tap \(target): the element did not respond")
         }
         settle(frames: 30, delay: 1)
+        if NoBoot.enabled { finishPresentedAnimations(in: window) }
+    }
+
+    /// A sheet or a cover hosts its SwiftUI content apart from the preview, out of reach of its
+    /// no-animation transaction, and a change made in an animation there needs display frames that
+    /// a window without a display never gets: render it at 10 frames a second until the animation ends.
+    func finishPresentedAnimations(in window: UIWindow) {
+        func controllers(_ vc: UIViewController) -> [UIViewController] {
+            [vc] + vc.children.flatMap(controllers) + (vc.presentedViewController.map(controllers) ?? [])
+        }
+        let hosts = (window.rootViewController?.presentedViewController).map(controllers)?.compactMap { $0 as? _UIHostingViewable } ?? []
+        guard !hosts.isEmpty else { return }
+        let views = hosts.compactMap { ($0 as? UIViewController)?.view }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 0.25
+        func frame() -> [Data?] { views.map { v in UIGraphicsImageRenderer(bounds: v.bounds, format: format).image { v.layer.render(in: $0.cgContext) }.pngData() } }
+        // Until 3 frames in a row draw the same: a change that a frame lays out (GeometryReader, a
+        // lazy grid) starts its animation a frame later, from where the last frame left it.
+        var last = frame(), same = 0
+        for _ in 0..<25 where same < 3 {
+            for host in hosts { host._render(seconds: CACurrentMediaTime()) }
+            settle(frames: 1, delay: 0.1)
+            let next = frame()
+            same = next == last ? same + 1 : 0
+            last = next
+        }
     }
 
     /// Long-presses the element with this label or identifier: opens the context menu of the

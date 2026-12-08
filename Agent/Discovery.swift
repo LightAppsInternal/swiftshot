@@ -119,7 +119,10 @@ private func resultType(ofFunctionType type: Any.Type) -> Any.Type {
 
 #if os(iOS)
 @MainActor func controller(fromBody body: Any) -> UIViewController? {
-    if let view = body as? any View { return UIHostingController(rootView: AnyView(view)) }
+    // No animations: a shot shows the final state, and without a display a change in an animation never lands.
+    if let view = body as? any View {
+        return UIHostingController(rootView: AnyView(AnyView(view).transaction { $0.animation = nil; $0.disablesAnimations = true }))
+    }
     if let vc = body as? UIViewController { return vc }
     if let view = body as? UIView {
         let vc = UIViewController()
