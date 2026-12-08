@@ -320,14 +320,25 @@ final class AgentRunner {
                     if preview.layout.kind.isDevice, let target = job.scroll(for: preview.name) {
                         scroll(vc, in: window, to: target, name: preview.name)
                     }
+                    // A step that misses fails the shot: a capture of the screen before it would pass for the state.
+                    var stepFailure: String?
                     for step in preview.layout.kind.isDevice ? job.steps(for: preview.name) : [] {
-                        if step.hasPrefix("longpress:") {
-                            longPress(String(step.dropFirst("longpress:".count)), in: window, name: preview.name)
-                        } else {
-                            tap(step, in: window, name: preview.name)
+                        do {
+                            if step.hasPrefix("longpress:") { try longPress(String(step.dropFirst("longpress:".count)), in: window) }
+                            else if step.hasPrefix("wait:") { try wait(for: String(step.dropFirst("wait:".count)), in: window) }
+                            else if step.hasPrefix("type:") { try typeText(String(step.dropFirst("type:".count)), in: window) }
+                            else { try tap(step, in: window) }
+                        } catch {
+                            let file = fileName(preview: preview.name, device: device.name, appearance: appearance, textSize: textSize)
+                            result.shotErrors = (result.shotErrors ?? []) + [ShotError(id: job.shotId(file), message: "\(preview.name) (\(device.name), \(appearance)): \(error)")]
+                            stepFailure = "\(error)"
+                            break
                         }
                         // Accessibility and the tap lay the window out again: finish it again (Duo's floating bar).
-                        if NoBoot.enabled { NoBoot.finishLayout(of: vc, in: window, settle: { self.settle(frames: 2, delay: 0) }) }
+                        if NoBoot.enabled {
+                            renderHosts(in: window)
+                            NoBoot.finishLayout(of: vc, in: window, settle: { self.settle(frames: 2, delay: 0) })
+                        }
                     }
                     if preview.layout.kind.isDevice && job.fullLength(for: preview.name) {
                         geo.size = growToContent(of: vc, in: window, size: geo.size, scale: device.scale, name: preview.name)
@@ -387,7 +398,7 @@ final class AgentRunner {
                     }
                     window.isHidden = true
                     window.rootViewController = nil
-                    guard let image else { return }
+                    guard let image, stepFailure == nil else { return }
                     let output = device.panelWidth.flatMap { w in device.panelHeight.map { h in
                         // Like the real "mini" phones: lay out at @3x, then downsample to the panel.
                         let landscape = geo.size.width > geo.size.height && preview.layout.kind.isDevice
@@ -495,7 +506,7 @@ final class AgentRunner {
     /// The element on screen with this accessibility label or identifier, or with this text in a
     /// UIKit label or button ("More", or "More#2" for the second from the top), and its center in
     /// the window. Or a point in the window ("120,300").
-    func element(_ target: String, in window: UIWindow, name: String, for verb: String) -> (NSObject, CGPoint)? {
+    func element(_ target: String, in window: UIWindow, for verb: String) throws -> (NSObject, CGPoint) {
         // Accessibility lists nothing inside a SwiftUI ScrollView: a point reaches it
         let xy = target.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
         if xy.count == 2 { return (window, CGPoint(x: xy[0], y: xy[1])) }
@@ -549,7 +560,7 @@ final class AgentRunner {
             matches.append(m)
         }
         matches.sort { ($0.1.minY, $0.1.minX) < ($1.1.minY, $1.1.minX) }
-        guard index <= matches.count else { log("warning: \(name): \(verb) \(target): \(matches.count) element(s) labeled \(label) on screen"); return nil }
+        guard index <= matches.count else { throw StepError("\(verb) \(target): \(matches.count) element(s) labeled \(label) on screen") }
         let (element, rect) = matches[index - 1]
         return (element, CGPoint(x: rect.midX, y: rect.midY))
     }
@@ -557,8 +568,8 @@ final class AgentRunner {
     /// Taps the element with this label, identifier or text. No touch reaches a window without a
     /// display, so the tap does what the touch would: runs the menu item's action, opens the
     /// control's menu, sends its action, or activates the element.
-    func tap(_ target: String, in window: UIWindow, name: String) {
-        guard let (element, point) = self.element(target, in: window, name: name, for: "tap") else { return }
+    func tap(_ target: String, in window: UIWindow) throws {
+        let (element, point) = try self.element(target, in: window, for: "tap")
         // A menu item: close the menu and run its action, as UIKit does when a touch picks it.
         var cell = element as? UIView
         while let v = cell, !(v is UICollectionViewCell) { cell = v.superview }
@@ -581,10 +592,20 @@ final class AgentRunner {
             control.sendActions(for: .primaryActionTriggered)
             control.sendActions(for: .touchUpInside)
         } else if !element.accessibilityActivate() {
-            log("warning: \(name): tap \(target): the element did not respond")
+            throw StepError("tap \(target): the element did not respond")
         }
         settle(frames: 30, delay: 1)
         if NoBoot.enabled { finishPresentedAnimations(in: window) }
+    }
+
+    /// SwiftUI applies a change (an alert or a sheet to show, a view that comes up) on its next frame,
+    /// and a window without a display gets none: render each SwiftUI controller in the window now.
+    func renderHosts(in window: UIWindow) {
+        func controllers(_ vc: UIViewController) -> [UIViewController] {
+            [vc] + vc.children.flatMap(controllers) + (vc.presentedViewController.map(controllers) ?? [])
+        }
+        for case let host as _UIHostingViewable in window.rootViewController.map(controllers) ?? [] { host._render(seconds: CACurrentMediaTime()) }
+        settle(frames: 2, delay: 0)
     }
 
     /// A sheet or a cover hosts its SwiftUI content apart from the preview, out of reach of its
@@ -614,15 +635,52 @@ final class AgentRunner {
 
     /// Long-presses the element with this label or identifier: opens the context menu of the
     /// smallest view under it that has one (a .contextMenu, a UIContextMenuInteraction).
-    func longPress(_ target: String, in window: UIWindow, name: String) {
-        guard let (_, point) = element(target, in: window, name: name, for: "longpress") else { return }
+    func longPress(_ target: String, in window: UIWindow) throws {
+        let (_, point) = try element(target, in: window, for: "longpress")
         func views(_ v: UIView) -> [UIView] { v.isHidden ? [] : [v] + v.subviews.flatMap(views) }
         let menus = views(window).filter { $0.convert($0.bounds, to: window).contains(point) }
             .sorted { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
             .flatMap { view in view.interactions.compactMap { $0 as? UIContextMenuInteraction }.map { (view, $0) } }
-        guard let (view, menu) = menus.first else { return log("warning: \(name): longpress \(target): no context menu under the element") }
+        guard let (view, menu) = menus.first else { throw StepError("longpress \(target): no context menu under the element") }
         presentMenu(menu, at: view.convert(point, from: window))
         settle(frames: 30, delay: 1)
+    }
+
+    /// Waits up to 10 seconds for an element with this label, identifier or text to be on screen.
+    func wait(for target: String, in window: UIWindow) throws {
+        let deadline = Date().addingTimeInterval(10)
+        while true {
+            do { _ = try element(target, in: window, for: "wait"); return } catch where Date() < deadline {
+                settle(frames: 2, delay: 0.25)
+                if NoBoot.enabled { renderHosts(in: window) }
+            }
+        }
+    }
+
+    /// Replaces the text of the focused text field or view, or of the top one on screen (an alert's
+    /// field over the screen's), as typing would: through the text input, so SwiftUI's binding sees it.
+    /// Waits up to 10 seconds for the field: an alert comes up once the menu before it has closed.
+    func typeText(_ text: String, in window: UIWindow) throws {
+        func views(_ v: UIView) -> [UIView] { v.isHidden || v.alpha == 0 ? [] : [v] + v.subviews.flatMap(views) }
+        func field() -> UIView? {
+            let inputs = views(window).filter { ($0 is UITextField || $0 is UITextView) && ($0 as? UITextInput) != nil }
+            let onScreen = inputs.filter { v in
+                let rect = v.convert(v.bounds, to: window)
+                return window.hitTest(CGPoint(x: rect.midX, y: rect.midY), with: nil).map { $0.isDescendant(of: v) || v.isDescendant(of: $0) } ?? false
+            }
+            return inputs.first(where: \.isFirstResponder) ?? onScreen.last
+        }
+        let deadline = Date().addingTimeInterval(10)
+        var found = field()
+        while found == nil && Date() < deadline {
+            settle(frames: 2, delay: 0.25)
+            if NoBoot.enabled { renderHosts(in: window) }
+            found = field()
+        }
+        guard let field = found, let input = field as? UITextInput else { throw StepError("type: no text field on screen") }
+        if !field.isFirstResponder { field.becomeFirstResponder() }
+        if let all = input.textRange(from: input.beginningOfDocument, to: input.endOfDocument) { input.replace(all, withText: text) }
+        settle(frames: 30, delay: 0.5)
     }
 
     /// The menu that a tap or long-press opened, for a menu item's tap to close.
@@ -2284,6 +2342,12 @@ enum DeviceIdiom {
         }
         method_setImplementation(method, imp_implementationWithBlock(replacement))
     }
+}
+
+/// A step before the capture that could not run: the shot fails with this message.
+struct StepError: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
 }
 
 #endif

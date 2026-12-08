@@ -108,7 +108,8 @@ struct ScreenRule: Codable {
     /// Scroll the screen's main scroll view before the capture: "end", or an offset in points.
     var scroll: String?
     /// Steps before the capture, in order: tap an element (its accessibility label or identifier,
-    /// "#N" for the Nth match), or "longpress:<target>" to open its context menu. One string or a list.
+    /// "#N" for the Nth match), "longpress:<target>" to open its context menu, "wait:<target>" until
+    /// it is on screen, or "type:<text>" into the text field. One string or a list.
     var tap: Steps?
     /// Long-press an element after the taps to open its context menu: label or identifier, "#N" too.
     var longPress: String?

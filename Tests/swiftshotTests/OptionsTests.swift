@@ -66,6 +66,22 @@ final class OptionsTests: XCTestCase {
         XCTAssertThrowsError(try parseScreenRule("X: colour=red"))
     }
 
+    func testScreenRuleSteps() throws {
+        let r = try parseScreenRule("Row: longpress=106,272 tap=Delete wait=Done tap=Sign in type=New name scroll=end")
+        XCTAssertEqual(r.tap?.list, ["longpress:106,272", "Delete", "wait:Done", "Sign in", "type:New name"], "in the order written, spaces kept")
+        XCTAssertEqual(r.scroll, "end")
+        XCTAssertEqual(try parseScreenRule("X: scroll=120").scroll, "120")
+        XCTAssertThrowsError(try parseScreenRule("X: scroll=top"))
+        XCTAssertThrowsError(try parseScreenRule("X: delay=1 stray"), "only a step's value takes a word with a space")
+    }
+
+    func testScreenRuleStepsInJson() throws {
+        func steps(_ json: String) throws -> [String]? { try JSONDecoder().decode(ScreenRule.self, from: Data(json.utf8)).tap?.list }
+        XCTAssertEqual(try steps(#"{"preview": "X", "tap": "More#2"}"#), ["More#2"])
+        XCTAssertEqual(try steps(#"{"preview": "X", "tap": ["More#2", "type:New name"]}"#), ["More#2", "type:New name"])
+        XCTAssertNil(try steps(#"{"preview": "X"}"#))
+    }
+
     func testFrameOptions() throws {
         XCTAssertNil(try Options.parse(["--config", emptyConfig()]).frame, "no frames by default")
         XCTAssertEqual(try Options.parse(["--config", emptyConfig(), "--frame"]).frame, .plain)

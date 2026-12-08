@@ -115,7 +115,9 @@ PER SCREENSHOT
   --screen "<preview>: key=v1,v2 key=v"     Override settings for previews matching <preview> (glob), repeatable.
                                           keys: appearances, languages, devices, ios, text_sizes, full_length,
                                           scroll (end or points), tap and longpress (label or id, #N for the
-                                          Nth, or x,y in points; each one more step, in order), delay, skip, frame
+                                          Nth, or x,y in points), wait (for a label or id), type (text into the
+                                          field): each one more step, in order; a step that misses fails the
+                                          shot. delay, skip, frame
                                           e.g. --screen "Welcome: appearances=light,dark languages=en-US"
                                           (or a "screens" array in the JSON config; first match wins)
 
