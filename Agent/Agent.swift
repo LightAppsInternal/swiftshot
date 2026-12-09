@@ -568,7 +568,7 @@ final class AgentRunner {
 
     /// Taps the element with this label, identifier or text. No touch reaches a window without a
     /// display, so the tap does what the touch would: runs the menu item's action, opens the
-    /// control's menu, sends its action, or activates the element.
+    /// control's menu, sends its action, activates the element, or hands SwiftUI's recognizers a touch.
     func tap(_ target: String, in window: UIWindow) throws {
         let (element, point) = try self.element(target, in: window, for: "tap")
         // A disabled control ignores the tap, and the shot would show the state before it.
@@ -655,6 +655,8 @@ final class AgentRunner {
                 grid.selectItem(at: path, animated: false, scrollPosition: [])
                 grid.delegate?.collectionView?(grid, didSelectItemAt: path)
             }
+        } else if swiftshot_swiftui_tap(window, point) {
+            // A SwiftUI button that accessibility does not list: one inside a ScrollView.
         } else {
             throw StepError("tap \(target): the element did not respond")
         }
@@ -1007,6 +1009,7 @@ final class GPUCapture {
 /// UIKit's own views so materials behind it (Liquid Glass) see the same pixels.
 @_silgen_name("swiftshot_set_exclusion_rect") func swiftshot_set_exclusion_rect(_ rect: CGRect, _ avoidance: CGRect)
 @_silgen_name("swiftshot_install_exclusion_area") func swiftshot_install_exclusion_area()
+@_silgen_name("swiftshot_swiftui_tap") func swiftshot_swiftui_tap(_ window: UIWindow, _ point: CGPoint) -> Bool
 
 @MainActor
 enum SystemChrome {

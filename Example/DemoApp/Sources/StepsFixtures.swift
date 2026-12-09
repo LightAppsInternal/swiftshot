@@ -179,6 +179,23 @@ private struct ListRows: View {
 }
 
 /// A button 300 points down a ScrollView, at 201,460 on a 402-point-wide iPhone.
+private struct ScrollPoint: View {
+    @State private var done = false
+    @State private var missed = false
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                // Right above the target: a tap at the point must reach only the button under it.
+                Button { missed = true } label: { Text("Miss").frame(width: 200, height: 200).background(.yellow) }
+                Button { done = true } label: { Text("Go").frame(width: 200, height: 200).background(.white) }
+            }
+            .padding(.top, 100)
+            .frame(maxWidth: .infinity)
+        }
+        .probe(done && !missed)
+    }
+}
+
 private struct ContextPlain: View {
     @State private var done = false
     var body: some View {
@@ -275,6 +292,7 @@ private struct UIButtonInSwiftUI: View {
 #Preview("Steps-SwiftUI-sheet-wait") { Color.gray.sheet(isPresented: .constant(true)) { LateButton() } }
 #Preview("Steps-SwiftUI-list-row") { ListRows() }
 #Preview("Steps-SwiftUI-list-context") { ListRows(context: true) }
+#Preview("Steps-SwiftUI-scroll-point") { ScrollPoint() }
 #Preview("Steps-SwiftUI-context") { ContextPlain() }
 #Preview("Steps-SwiftUI-dialog") { Dialog() }
 #Preview("Steps-SwiftUI-alert") { Dialog(alert: true) }

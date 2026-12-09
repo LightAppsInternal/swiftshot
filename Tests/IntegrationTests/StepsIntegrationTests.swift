@@ -110,6 +110,7 @@ final class StepsIntegrationTests: XCTestCase {
         "Steps-SwiftUI-sheet-wait: wait=Ready tap=Ready",
         "Steps-SwiftUI-list-row: tap=Row 6",
         "Steps-SwiftUI-list-context: longpress=Row 3 tap=Turn green",
+        "Steps-SwiftUI-scroll-point: tap=201,460",
         "Steps-SwiftUI-context: longpress=Hold tap=Turn green",
         "Steps-SwiftUI-dialog: tap=Ask tap=Yes",
         "Steps-SwiftUI-alert: tap=Ask tap=Yes",
