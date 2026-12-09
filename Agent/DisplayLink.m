@@ -33,6 +33,8 @@ static NSHashTable<SwiftshotDisplayLink *> *links(void) {
 
 @implementation SwiftshotDisplayLink
 - (CFTimeInterval)duration { return 1.0 / 60.0; }
+// SwiftUI asks a link for its display (iOS 18); there is none here.
+- (id)display { return nil; }
 - (void)setPaused:(BOOL)paused {
     if (debugLinks() && paused != _paused) fprintf(stderr, "[swiftshot] link %p paused=%d\n", (__bridge void *)self, paused);
     _paused = paused;
@@ -86,6 +88,20 @@ void swiftshot_install_display_link(void) {
         link.target = target;
         link.selector = selector;
         return link;
+    }));
+    // SwiftUI on iOS 18 takes the link for an animation from the window's screen, which has no
+    // display here: it would stop on a nil link. iOS 27's SwiftUI does without one, and stops on
+    // a link without a display.
+    // shortcut: iOS 26 is not checked (no runtime here); move the bound if its steps crash.
+    if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26) return;
+    Method screenLink = class_getInstanceMethod(objc_getClass("UIScreen"), @selector(displayLinkWithTarget:selector:));
+    if (screenLink) method_setImplementation(screenLink, imp_implementationWithBlock(^id(id screen, id target, SEL selector) {
+        return [CADisplayLink displayLinkWithTarget:target selector:selector];
+    }));
+    // And makes a new one for the display at its first tick.
+    Method displayLink = class_getClassMethod([CADisplayLink class], NSSelectorFromString(@"displayLinkWithDisplay:target:selector:"));
+    if (displayLink) method_setImplementation(displayLink, imp_implementationWithBlock(^id(id cls, id display, id target, SEL selector) {
+        return [CADisplayLink displayLinkWithTarget:target selector:selector];
     }));
 }
 

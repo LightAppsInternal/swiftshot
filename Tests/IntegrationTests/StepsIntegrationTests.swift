@@ -17,8 +17,10 @@ final class StepsIntegrationTests: XCTestCase {
         try XCTSkipUnless(FileManager.default.isExecutableFile(atPath: Self.tool), "run `make` first")
     }
 
-    /// Renders these screen rules' previews on an iPhone 17 Pro; returns the exit status and the output.
-    func render(_ rules: [String]) throws -> (status: Int32, output: String) {
+    var device = "iPhone 17 Pro"
+
+    /// Renders these screen rules' previews on `device` (on `ios`, else the newest iOS); returns the exit status and the output.
+    func render(_ rules: [String], ios: String? = nil) throws -> (status: Int32, output: String) {
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         let config = work.appendingPathComponent("empty.json")
         try "{}".write(to: config, atomically: true, encoding: .utf8)
@@ -27,8 +29,8 @@ final class StepsIntegrationTests: XCTestCase {
         p.executableURL = URL(fileURLWithPath: Self.tool)
         p.currentDirectoryURL = Self.root.appendingPathComponent("Example/DemoApp")
         p.arguments = ["run", "--config", config.path, "--project", "DemoApp.xcodeproj", "--scheme", "DemoApp",
-                       "--devices", "iPhone 17 Pro", "--languages", "en-US", "--previews", previews,
-                       "--output", work.appendingPathComponent("shots").path, "--no-html"] + rules.flatMap { ["--screen", $0] }
+                       "--devices", device, "--languages", "en-US", "--previews", previews,
+                       "--output", work.appendingPathComponent("shots").path, "--no-html"] + (ios.map { ["--ios", $0] } ?? []) + rules.flatMap { ["--screen", $0] }
         let pipe = Pipe(); p.standardOutput = pipe; p.standardError = pipe
         try p.run()
         let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
@@ -38,7 +40,7 @@ final class StepsIntegrationTests: XCTestCase {
 
     /// The color at a pixel of a preview's shot, as red, green and blue from 0 to 1.
     func color(_ preview: String, x: Int, y: Int) throws -> (r: CGFloat, g: CGFloat, b: CGFloat) {
-        let url = work.appendingPathComponent("shots/en-US/iPhone 17 Pro-\(preview).png")
+        let url = work.appendingPathComponent("shots/en-US/\(device)-\(preview).png")
         let image = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: url)), url.path)
         let c = try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
         return (c.redComponent, c.greenComponent, c.blueComponent)
@@ -50,6 +52,19 @@ final class StepsIntegrationTests: XCTestCase {
     }
 
     func testStepsReachTheirState() throws {
+        try checkSteps()
+    }
+
+    /// iOS 18's SwiftUI takes display links from the screen and their display.
+    func testStepsReachTheirStateOnIOS18() throws {
+        device = "iPhone 16 Pro"
+        try checkSteps(ios: "18")
+        // Black behind the sheet's card, as on a device, not the pixels of the preview before it.
+        let backdrop = try color("Steps-sheet", x: 90, y: 60)
+        XCTAssertTrue(backdrop.r + backdrop.g + backdrop.b < 0.1, "behind the sheet: \(backdrop)")
+    }
+
+    func checkSteps(ios: String? = nil) throws {
         let result = try render([
             // A change made in withAnimation lands without display frames.
             "Steps-animated-tap: tap=Go",
@@ -68,7 +83,7 @@ final class StepsIntegrationTests: XCTestCase {
             "Steps-wait: wait=Ready tap=Ready",
             // Also for a control on screen to be enabled.
             "Steps-wait-enabled: wait=Go tap=Go",
-        ])
+        ], ios: ios)
         XCTAssertEqual(result.status, 0, result.output.suffix(4000).description)
         for preview in ["Steps-animated-tap", "Steps-sheet", "Steps-cover", "Steps-menu-alert-type",
                         "Steps-context-menu-point", "Steps-second-match", "Steps-wait", "Steps-wait-enabled"] {

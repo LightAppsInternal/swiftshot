@@ -1448,7 +1448,9 @@ enum ServerCapture {
         // again, the glass came out drawn from scratch with the final luma (iPhone 17 Root: the
         // tab bar's selection lens 2/255 off at its bottom edge): a device keeps what the first
         // showing drew where a backdrop's content didn't change, see settled(_:).
-        guard var bytes = settled(window, w, h, scale, background: nil) else { return nil }
+        // Black where the window draws nothing, as a device's screen (iOS 18's sheet backdrop):
+        // without it, an earlier preview's pixels stayed there.
+        guard var bytes = settled(window, w, h, scale, background: .black) else { return nil }
         if h > w, NoBoot.screen?.idiom == "phone", let area = NoBoot.screen?.display?.exclusionArea, area.count == 4, area[1] > 0 { addCornerMark(&bytes, width: w) }
         guard let ctx = CGContext(data: &bytes, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info),
               let raw = ctx.makeImage() else { note("no image from the frame"); return nil }
