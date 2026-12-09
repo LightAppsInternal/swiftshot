@@ -19,6 +19,9 @@ public func SwiftshotAgentStart() {
     // No-boot mode (the default): the process runs straight on the Mac against the runtime, with
     // no simulator, so there is no app scene to wait for. Render right away, before the app's main.
     if NoBoot.enabled {
+        // SwiftUI records its views for a label step that accessibility misses (see swiftUITexts):
+        // type, value, transform, position and size, read once, when its first graph comes up.
+        setenv("SWIFTUI_VIEW_DEBUG", "31", 1)
         NoBoot.install()
         NoBoot.initializeAppImages()
         // A host app that starts the agent from its main (Swiftshot's Compose Multiplatform host):
@@ -507,7 +510,7 @@ final class AgentRunner {
     /// UIKit label or button ("More", or "More#2" for the second from the top), and its center in
     /// the window. Or a point in the window ("120,300").
     func element(_ target: String, in window: UIWindow, for verb: String) throws -> (NSObject, CGPoint) {
-        // Accessibility lists nothing inside a SwiftUI ScrollView: a point reaches it
+        // A point reaches what has no label.
         let xy = target.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
         if xy.count == 2 { return (window, CGPoint(x: xy[0], y: xy[1])) }
         var label = target, index = 1
@@ -560,10 +563,51 @@ final class AgentRunner {
             matches.append(m)
         }
         matches.sort { ($0.1.minY, $0.1.minX) < ($1.1.minY, $1.1.minX) }
+        // Accessibility lists nothing inside a SwiftUI ScrollView: its texts, from SwiftUI's own records.
+        if matches.isEmpty {
+            let texts = swiftUITexts(label, in: window)
+            if index <= texts.count { return (window, texts[index - 1]) }
+        }
         guard index <= matches.count else { throw StepError("\(verb) \(target): \(matches.count) element(s) labeled \(label) on screen") }
         let (element, rect) = matches[index - 1]
         if ProcessInfo.processInfo.environment["SWIFTSHOT_DEBUG"] != nil { fputs("[swiftshot] \(verb) \(target): \(type(of: element)) \(rect) traits \(element.accessibilityTraits.rawValue)\n", stderr) }
         return (element, CGPoint(x: rect.midX, y: rect.midY))
+    }
+
+    /// The centers in the window of the SwiftUI texts on screen that read `label`, from top to bottom.
+    /// They come from SwiftUI's view debug data (Xcode's view debugger), which also has the views
+    /// that accessibility does not list. A view's position is in the space of the nearest transform
+    /// above it (a scroll's offset), each one a translation from the space around it.
+    func swiftUITexts(_ label: String, in window: UIWindow) -> [CGPoint] {
+        func views(_ v: UIView) -> [UIView] { v.isHidden ? [] : [v] + v.subviews.flatMap(views) }
+        func says(_ o: Any?) -> Bool {
+            if let d = o as? [String: Any] { return d["value"] as? String == label || says(d["subattributes"]) }
+            return (o as? [Any])?.contains(where: says) ?? false
+        }
+        var points: [CGPoint] = []
+        for case let host as UIView & ViewDebugHost in views(window) {
+            guard let data = _ViewDebug.serializedData(host._viewDebugData()),
+                  let roots = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { continue }
+            func walk(_ node: [String: Any], _ offset: CGPoint) {
+                var offset = offset
+                var props: [Int: [String: Any]] = [:]
+                for p in node["properties"] as? [[String: Any]] ?? [] {
+                    if let id = p["id"] as? Int, let a = p["attribute"] as? [String: Any] { props[id] = a }
+                }
+                // shortcut: translations only; a scale or a rotation above a text puts it elsewhere.
+                for item in (props[2]?["value"] as? [String: Any])?["items"] as? [[String: Any]] ?? [] {
+                    if let t = item["translation"] as? [Double], t.count == 2 { offset.x += t[0]; offset.y += t[1] }
+                }
+                if props[0]?["type"] as? String == "SwiftUI.Text", says(props[1]),
+                   let p = props[3]?["value"] as? [Double], let s = props[4]?["value"] as? [Double], p.count == 2, s.count == 2 {
+                    let point = host.convert(CGPoint(x: offset.x + p[0] + s[0] / 2, y: offset.y + p[1] + s[1] / 2), to: window)
+                    if window.hitTest(point, with: nil)?.isDescendant(of: host) == true { points.append(point) }
+                }
+                for child in node["children"] as? [[String: Any]] ?? [] { walk(child, offset) }
+            }
+            roots.forEach { walk($0, .zero) }
+        }
+        return points.sorted { ($0.y, $0.x) < ($1.y, $1.x) }
     }
 
     /// Taps the element with this label, identifier or text. No touch reaches a window without a
@@ -2418,6 +2462,10 @@ enum DeviceIdiom {
         method_setImplementation(method, imp_implementationWithBlock(replacement))
     }
 }
+
+/// A SwiftUI hosting view, which gives its view debug data.
+@MainActor protocol ViewDebugHost { func _viewDebugData() -> [_ViewDebug.Data] }
+extension _UIHostingView: ViewDebugHost {}
 
 /// A step before the capture that could not run: the shot fails with this message.
 struct StepError: Error, CustomStringConvertible {

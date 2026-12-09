@@ -111,6 +111,8 @@ final class StepsIntegrationTests: XCTestCase {
         "Steps-SwiftUI-list-row: tap=Row 6",
         "Steps-SwiftUI-list-context: longpress=Row 3 tap=Turn green",
         "Steps-SwiftUI-scroll-point: tap=201,460",
+        // A label inside a ScrollView, also after a scroll.
+        "Steps-SwiftUI-scroll-label: scroll=100 tap=Go",
         "Steps-SwiftUI-context: longpress=Hold tap=Turn green",
         "Steps-SwiftUI-dialog: tap=Ask tap=Yes",
         "Steps-SwiftUI-alert: tap=Ask tap=Yes",
@@ -122,6 +124,7 @@ final class StepsIntegrationTests: XCTestCase {
         "Steps-SwiftUI-uibutton: tap=Go",
         "Steps-SwiftUI-tap-gesture: tap=Card",
         "Steps-SwiftUI-tap-gesture-scroll: tap=201,460",
+        "Steps-SwiftUI-tap-gesture-scroll-label: tap=Card",
         "Steps-SwiftUI-button-style: tap=Go",
         "Steps-SwiftUI-icon-button: tap=Add",
         "Steps-UIKit-button: tap=Go",

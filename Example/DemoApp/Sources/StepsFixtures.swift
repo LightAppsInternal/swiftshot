@@ -190,6 +190,8 @@ private struct ScrollPoint: View {
                 Button { done = true } label: { Text("Go").frame(width: 200, height: 200).background(.white) }
             }
             .padding(.top, 100)
+            // Room to scroll (Steps-SwiftUI-scroll-label).
+            .padding(.bottom, 1000)
             .frame(maxWidth: .infinity)
         }
         .probe(done && !missed)
@@ -348,6 +350,7 @@ private struct StyledButtons: View {
 #Preview("Steps-SwiftUI-list-row") { ListRows() }
 #Preview("Steps-SwiftUI-list-context") { ListRows(context: true) }
 #Preview("Steps-SwiftUI-scroll-point") { ScrollPoint() }
+#Preview("Steps-SwiftUI-scroll-label") { ScrollPoint() }
 #Preview("Steps-SwiftUI-context") { ContextPlain() }
 #Preview("Steps-SwiftUI-dialog") { Dialog() }
 #Preview("Steps-SwiftUI-alert") { Dialog(alert: true) }
@@ -359,6 +362,7 @@ private struct StyledButtons: View {
 #Preview("Steps-SwiftUI-uibutton") { UIButtonInSwiftUI() }
 #Preview("Steps-SwiftUI-tap-gesture") { TapGestureCard() }
 #Preview("Steps-SwiftUI-tap-gesture-scroll") { TapGestureInScroll() }
+#Preview("Steps-SwiftUI-tap-gesture-scroll-label") { TapGestureInScroll() }
 #Preview("Steps-SwiftUI-button-style") { StyledButtons() }
 #Preview("Steps-SwiftUI-icon-button") { StyledButtons(icon: true) }
 
