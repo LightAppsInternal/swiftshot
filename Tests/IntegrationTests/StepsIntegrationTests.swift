@@ -94,6 +94,89 @@ final class StepsIntegrationTests: XCTestCase {
         XCTAssertTrue(left.r > 2 * left.g, "the green half left the left side: \(left)")
     }
 
+    /// Every step on SwiftUI and UIKit controls in their containers (StepsFixtures.swift, Matrix):
+    /// each preview turns green once its steps reached its state.
+    static let matrix = [
+        "Steps-SwiftUI-nav-button: tap=Go",
+        "Steps-SwiftUI-nav-link: tap=Open",
+        "Steps-SwiftUI-toolbar: tap=Go",
+        "Steps-SwiftUI-toolbar-menu: tap=More tap=Turn green",
+        "Steps-SwiftUI-toolbar-wait-enabled: wait=Next tap=Next",
+        "Steps-SwiftUI-tab-button: tap=Go",
+        "Steps-SwiftUI-tab-switch: tap=Second",
+        "Steps-SwiftUI-cover-over-tab: tap=Go",
+        "Steps-SwiftUI-sheet-bottom: tap=Go",
+        "Steps-SwiftUI-sheet-field: type=go",
+        "Steps-SwiftUI-sheet-wait: wait=Ready tap=Ready",
+        "Steps-SwiftUI-list-row: tap=Row 6",
+        "Steps-SwiftUI-list-context: longpress=Row 3 tap=Turn green",
+        "Steps-SwiftUI-context: longpress=Hold tap=Turn green",
+        "Steps-SwiftUI-dialog: tap=Ask tap=Yes",
+        "Steps-SwiftUI-alert: tap=Ask tap=Yes",
+        "Steps-SwiftUI-field: type=go",
+        "Steps-SwiftUI-toggle: tap=Switch",
+        "Steps-SwiftUI-segmented: tap=B",
+        "Steps-SwiftUI-present-sheet: tap=Show",
+        "Steps-SwiftUI-present-cover: tap=Show",
+        "Steps-SwiftUI-uibutton: tap=Go",
+        "Steps-UIKit-button: tap=Go",
+        "Steps-UIKit-button-target: tap=Go",
+        "Steps-UIKit-second: tap=Pick#2",
+        "Steps-UIKit-bar-item: tap=Go",
+        "Steps-UIKit-bar-menu: tap=More tap=Turn green",
+        "Steps-UIKit-button-menu: tap=More tap=Turn green",
+        "Steps-UIKit-nav-pushed: tap=Go",
+        "Steps-UIKit-push: tap=Open",
+        "Steps-UIKit-present: tap=Show",
+        "Steps-UIKit-tab-switch: tap=Second",
+        "Steps-UIKit-tab-button: tap=Go",
+        "Steps-UIKit-modal-sheet: tap=Go",
+        "Steps-UIKit-modal-cover-bottom: tap=Go",
+        "Steps-UIKit-cover-over-tab: tap=Go",
+        "Steps-UIKit-table-row: tap=Row 6",
+        "Steps-UIKit-table-context: longpress=Row 3 tap=Turn green",
+        "Steps-UIKit-collection-cell: tap=Item 6",
+        "Steps-UIKit-scroll-point: tap=201,460",
+        "Steps-UIKit-context: longpress=Hold tap=Turn green",
+        "Steps-UIKit-alert: tap=Ask tap=Yes",
+        "Steps-UIKit-action-sheet: tap=Ask tap=Yes",
+        "Steps-UIKit-alert-field: tap=Ask type=go tap=OK",
+        "Steps-UIKit-field: type=go",
+        "Steps-UIKit-wait: wait=Ready tap=Ready",
+        "Steps-UIKit-wait-enabled: wait=Go tap=Go",
+        "Steps-UIKit-switch: tap=Switch",
+        "Steps-UIKit-segmented: tap=B",
+        "Steps-UIKit-segmented-by-content: tap=B",
+        "Steps-UIKit-animated: tap=Go",
+        "Steps-UIKit-hosting: tap=Go",
+    ]
+
+    func testMatrix() throws {
+        try checkMatrix()
+    }
+
+    func testMatrixOnIOS18() throws {
+        device = "iPhone 16 Pro"
+        try checkMatrix(ios: "18")
+    }
+
+    /// Lists every preview whose steps failed or did not turn it green, not only the first.
+    func checkMatrix(ios: String? = nil) throws {
+        let output = try render(Self.matrix, ios: ios).output
+        var failures: [String] = []
+        for rule in Self.matrix {
+            let preview = String(rule.prefix { $0 != ":" })
+            guard FileManager.default.fileExists(atPath: work.appendingPathComponent("shots/en-US/\(device)-\(preview).png").path) else {
+                let error = output.split(separator: "\n").first { $0.contains("\(preview) (") } ?? "no shot"
+                failures.append("\(rule) -> \(error)")
+                continue
+            }
+            let c = try color(preview, x: 90, y: 1500)
+            if !(c.g > 0.3 && c.g > 2 * c.r) { failures.append("\(rule) -> not green: \(c)") }
+        }
+        XCTAssertTrue(failures.isEmpty, "\(failures.count) of \(Self.matrix.count):\n" + failures.joined(separator: "\n"))
+    }
+
     func testAStepThatMissesFailsTheShot() throws {
         let result = try render(["Steps-animated-tap: tap=Missing"])
         XCTAssertNotEqual(result.status, 0, result.output)

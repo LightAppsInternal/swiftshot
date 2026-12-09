@@ -562,6 +562,7 @@ final class AgentRunner {
         matches.sort { ($0.1.minY, $0.1.minX) < ($1.1.minY, $1.1.minX) }
         guard index <= matches.count else { throw StepError("\(verb) \(target): \(matches.count) element(s) labeled \(label) on screen") }
         let (element, rect) = matches[index - 1]
+        if ProcessInfo.processInfo.environment["SWIFTSHOT_DEBUG"] != nil { fputs("[swiftshot] \(verb) \(target): \(type(of: element)) \(rect) traits \(element.accessibilityTraits.rawValue)\n", stderr) }
         return (element, CGPoint(x: rect.midX, y: rect.midY))
     }
 
@@ -585,15 +586,76 @@ final class AgentRunner {
             action.perform(NSSelectorFromString("performWithSender:target:"), with: nil, with: nil)
             return settle(frames: 30, delay: 1)
         }
-        func views(_ v: UIView) -> [UIView] { v.isHidden ? [] : [v] + v.subviews.flatMap(views) }
-        let control = views(window).compactMap { $0 as? UIControl }.filter { $0.isEnabled && $0.convert($0.bounds, to: window).contains(point) }
-            .min { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }
+        // An alert's button: dismiss the alert and run the action's handler, as UIKit does. Before
+        // iOS 26 an alert's button is no control, and its element does not activate without a display.
+        var top = window.rootViewController
+        while let next = top?.presentedViewController { top = next }
+        if let alert = top as? UIAlertController, alert.view.convert(alert.view.bounds, to: window).contains(point),
+           let title = (element as? UILabel)?.text ?? element.accessibilityLabel,
+           let action = alert.actions.first(where: { $0.title == title }) {
+            // The path a touch takes: SwiftUI runs its button's action from the alert's dismissal.
+            let sel = NSSelectorFromString("_dismissAnimated:triggeringAction:")
+            if let m = class_getInstanceMethod(type(of: alert), sel) {
+                typealias Dismiss = @convention(c) (AnyObject, Selector, Bool, UIAlertAction) -> Void
+                unsafeBitCast(method_getImplementation(m), to: Dismiss.self)(alert, sel, false, action)
+            } else {
+                throw StepError("tap \(target): no way to pick the alert's action")
+            }
+            settle(frames: 30, delay: 1)
+            if NoBoot.enabled { finishPresentedAnimations(in: window) }
+            return
+        }
+        // The control a touch there reaches: the hit view or the nearest control above it, not one
+        // under a cover or a sheet (a tab bar's button under a cover's Continue).
+        let hitView = window.hitTest(point, with: nil)
+        var hit = hitView
+        while let v = hit, !(v is UIControl) { hit = v.superview }
+        let control = (hit as? UIControl).flatMap { $0.isEnabled ? $0 : nil }
+        var row = hitView
+        while let v = row, !(v is UITableViewCell || v is UICollectionViewCell) { row = v.superview }
+        func list<T: UIView>(_ type: T.Type) -> T? {
+            var v = row?.superview
+            while let x = v, !(x is T) { v = x.superview }
+            return v as? T
+        }
         if let control, control.showsMenuAsPrimaryAction, let menu = control.contextMenuInteraction {
             presentMenu(menu, at: control.convert(point, from: window))
+        } else if let toggle = control as? UISwitch {
+            toggle.setOn(!toggle.isOn, animated: false)
+            toggle.sendActions(for: .valueChanged)
+        } else if let segments = control as? UISegmentedControl, segments.numberOfSegments > 0 {
+            // The segment whose title is nearest the point: segments can be as wide as their titles.
+            // Equal widths when a segment has no title (an image).
+            let n = segments.numberOfSegments
+            let x = segments.convert(point, from: window).x
+            func labels(_ v: UIView) -> [UILabel] { (v as? UILabel).map { [$0] } ?? v.subviews.flatMap(labels) }
+            let titles = labels(segments)
+            let centers = (0..<n).compactMap { i in
+                titles.first { $0.text != nil && $0.text == segments.titleForSegment(at: i) }.map { segments.convert($0.bounds, from: $0).midX }
+            }
+            var i = min(n - 1, max(0, Int(x / (segments.bounds.width / CGFloat(n)))))
+            if centers.count == n { i = centers.indices.min { abs(centers[$0] - x) < abs(centers[$1] - x) } ?? i }
+            else if segments.effectiveUserInterfaceLayoutDirection == .rightToLeft { i = n - 1 - i }
+            segments.selectedSegmentIndex = i
+            segments.sendActions(for: .valueChanged)
         } else if let control {
             control.sendActions(for: .primaryActionTriggered)
             control.sendActions(for: .touchUpInside)
-        } else if !element.accessibilityActivate() {
+        } else if element.accessibilityActivate() {
+            // A SwiftUI control, also one in a List's cell.
+        } else if let cell = row as? UITableViewCell, let table = list(UITableView.self), let path = table.indexPath(for: cell) {
+            // A row: select it through the delegate, as a touch does.
+            let asks = table.delegate?.responds(to: #selector(UITableViewDelegate.tableView(_:willSelectRowAt:))) == true
+            if let path = asks ? table.delegate?.tableView?(table, willSelectRowAt: path) : path {
+                table.selectRow(at: path, animated: false, scrollPosition: .none)
+                table.delegate?.tableView?(table, didSelectRowAt: path)
+            }
+        } else if let cell = row as? UICollectionViewCell, let grid = list(UICollectionView.self), let path = grid.indexPath(for: cell) {
+            if grid.delegate?.collectionView?(grid, shouldSelectItemAt: path) ?? true {
+                grid.selectItem(at: path, animated: false, scrollPosition: [])
+                grid.delegate?.collectionView?(grid, didSelectItemAt: path)
+            }
+        } else {
             throw StepError("tap \(target): the element did not respond")
         }
         settle(frames: 30, delay: 1)
@@ -658,6 +720,8 @@ final class AgentRunner {
                 return
             } catch where Date() < deadline {
                 settle(frames: 2, delay: 0.25)
+                // Without a display nothing lays out a view added late.
+                window.layoutIfNeeded()
                 if NoBoot.enabled { renderHosts(in: window) }
             }
         }
