@@ -582,9 +582,9 @@ final class AgentRunner {
         if let cell = cell as? UICollectionViewCell, let path = (cell.superview as? UICollectionView)?.indexPath(for: cell),
            let action = menu?.perform(elementAt, with: path)?.takeUnretainedValue() as? UIAction {
             openMenu?.dismissMenu()
-            settle(frames: 30, delay: 0.5)
+            settle(frames: 30, delay: 0)
             action.perform(NSSelectorFromString("performWithSender:target:"), with: nil, with: nil)
-            return settle(frames: 30, delay: 1)
+            return settle(frames: 30, delay: 0)
         }
         // An alert's button: dismiss the alert and run the action's handler, as UIKit does. Before
         // iOS 26 an alert's button is no control, and its element does not activate without a display.
@@ -601,7 +601,7 @@ final class AgentRunner {
             } else {
                 throw StepError("tap \(target): no way to pick the alert's action")
             }
-            settle(frames: 30, delay: 1)
+            settle(frames: 30, delay: 0)
             if NoBoot.enabled { finishPresentedAnimations(in: window) }
             return
         }
@@ -660,7 +660,7 @@ final class AgentRunner {
         } else {
             throw StepError("tap \(target): the element did not respond")
         }
-        settle(frames: 30, delay: 1)
+        settle(frames: 30, delay: 0)
         if NoBoot.enabled { finishPresentedAnimations(in: window) }
     }
 
@@ -709,7 +709,7 @@ final class AgentRunner {
             .flatMap { view in view.interactions.compactMap { $0 as? UIContextMenuInteraction }.map { (view, $0) } }
         guard let (view, menu) = menus.first else { throw StepError("longpress \(target): no context menu under the element") }
         presentMenu(menu, at: view.convert(point, from: window))
-        settle(frames: 30, delay: 1)
+        settle(frames: 30, delay: 0)
     }
 
     /// Waits up to 10 seconds for an element with this label, identifier or text to be on screen
@@ -752,7 +752,7 @@ final class AgentRunner {
         guard let field = found, let input = field as? UITextInput else { throw StepError("type: no text field on screen") }
         if !field.isFirstResponder { field.becomeFirstResponder() }
         if let all = input.textRange(from: input.beginningOfDocument, to: input.endOfDocument) { input.replace(all, withText: text) }
-        settle(frames: 30, delay: 0.5)
+        settle(frames: 30, delay: 0)
     }
 
     /// The menu that a tap or long-press opened, for a menu item's tap to close.
