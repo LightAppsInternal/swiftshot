@@ -570,6 +570,8 @@ final class AgentRunner {
     /// control's menu, sends its action, or activates the element.
     func tap(_ target: String, in window: UIWindow) throws {
         let (element, point) = try self.element(target, in: window, for: "tap")
+        // A disabled control ignores the tap, and the shot would show the state before it.
+        if element.accessibilityTraits.contains(.notEnabled) { throw StepError("tap \(target): the element is disabled") }
         // A menu item: close the menu and run its action, as UIKit does when a touch picks it.
         var cell = element as? UIView
         while let v = cell, !(v is UICollectionViewCell) { cell = v.superview }
@@ -646,11 +648,15 @@ final class AgentRunner {
         settle(frames: 30, delay: 1)
     }
 
-    /// Waits up to 10 seconds for an element with this label, identifier or text to be on screen.
+    /// Waits up to 10 seconds for an element with this label, identifier or text to be on screen
+    /// and enabled (a Next button that the screen enables once its content is ready).
     func wait(for target: String, in window: UIWindow) throws {
         let deadline = Date().addingTimeInterval(10)
         while true {
-            do { _ = try element(target, in: window, for: "wait"); return } catch where Date() < deadline {
+            do {
+                if try element(target, in: window, for: "wait").0.accessibilityTraits.contains(.notEnabled) { throw StepError("wait \(target): the element is disabled") }
+                return
+            } catch where Date() < deadline {
                 settle(frames: 2, delay: 0.25)
                 if NoBoot.enabled { renderHosts(in: window) }
             }

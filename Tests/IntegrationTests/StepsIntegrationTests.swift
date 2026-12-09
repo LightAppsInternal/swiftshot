@@ -66,10 +66,12 @@ final class StepsIntegrationTests: XCTestCase {
             "Steps-second-match: tap=Pick#2",
             // A step waits for content that comes up late.
             "Steps-wait: wait=Ready tap=Ready",
+            // Also for a control on screen to be enabled.
+            "Steps-wait-enabled: wait=Go tap=Go",
         ])
         XCTAssertEqual(result.status, 0, result.output.suffix(4000).description)
         for preview in ["Steps-animated-tap", "Steps-sheet", "Steps-cover", "Steps-menu-alert-type",
-                        "Steps-context-menu-point", "Steps-second-match", "Steps-wait"] {
+                        "Steps-context-menu-point", "Steps-second-match", "Steps-wait", "Steps-wait-enabled"] {
             try assertGreen(preview)
         }
         try assertGreen("Steps-animated-layout", x: 1100)
@@ -83,5 +85,11 @@ final class StepsIntegrationTests: XCTestCase {
         XCTAssertTrue(result.output.contains("tap Missing: 0 element(s) labeled Missing on screen"), result.output)
         XCTAssertFalse(FileManager.default.fileExists(atPath: work.appendingPathComponent("shots/en-US/iPhone 17 Pro-Steps-animated-tap.png").path),
                        "a capture of the screen before the step would pass for the state")
+    }
+
+    func testATapOnADisabledControlFailsTheShot() throws {
+        let result = try render(["Steps-wait-enabled: tap=Go"])
+        XCTAssertNotEqual(result.status, 0, result.output)
+        XCTAssertTrue(result.output.contains("tap Go: the element is disabled"), result.output)
     }
 }

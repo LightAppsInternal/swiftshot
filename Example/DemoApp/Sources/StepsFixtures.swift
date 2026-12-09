@@ -90,6 +90,22 @@ private struct LateButton: View {
     }
 }
 
+/// "Go" is on screen at once but disabled for 2 s, like a Next button that waits for its content.
+private struct LateEnabledButton: View {
+    @State private var ready = false
+    @State private var done = false
+    var body: some View {
+        Button("Go") { done = true }
+            .disabled(!ready)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background((done ? green : red).ignoresSafeArea())
+            .task {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                ready = true
+            }
+    }
+}
+
 #Preview("Steps-animated-tap") { AnimatedTap() }
 #Preview("Steps-animated-layout") { AnimatedLayout() }
 #Preview("Steps-sheet") { Color.gray.sheet(isPresented: .constant(true)) { AnimatedTap() } }
@@ -98,3 +114,4 @@ private struct LateButton: View {
 #Preview("Steps-context-menu-point") { ContextMenuInScroll() }
 #Preview("Steps-second-match") { SecondMatch() }
 #Preview("Steps-wait") { LateButton() }
+#Preview("Steps-wait-enabled") { LateEnabledButton() }
