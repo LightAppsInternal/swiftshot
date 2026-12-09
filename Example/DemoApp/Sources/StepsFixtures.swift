@@ -262,6 +262,61 @@ private struct UIButtonInSwiftUI: View {
     var body: some View { SwiftUIHostsUIButton(done: $done).fixedSize().probe(done) }
 }
 
+/// A card that takes a tap through `.onTapGesture` on its stack, not a Button: the tap names a text in it.
+private struct TapGestureCard: View {
+    @State private var done = false
+    var body: some View {
+        VStack {
+            Image(systemName: "star")
+            Text("Card")
+            Text("Subtitle")
+        }
+        .frame(width: 200, height: 200).background(.white)
+        .contentShape(Rectangle())
+        .onTapGesture { done = true }
+        .probe(done)
+    }
+}
+
+/// The same card inside a ScrollView, under a card that must not take the tap.
+private struct TapGestureInScroll: View {
+    @State private var done = false
+    @State private var missed = false
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                Text("Miss").frame(width: 200, height: 200).background(.yellow).onTapGesture { missed = true }
+                Text("Card").frame(width: 200, height: 200).background(.white).onTapGesture { done = true }
+            }
+            .padding(.top, 100)
+            .frame(maxWidth: .infinity)
+        }
+        .probe(done && !missed)
+    }
+}
+
+private struct CardStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.frame(width: 200, height: 200).background(.white).opacity(configuration.isPressed ? 0.5 : 1)
+    }
+}
+
+/// A Button with its own style, and an icon-only one named by its accessibility label.
+private struct StyledButtons: View {
+    var icon = false
+    @State private var done = false
+    var body: some View {
+        Group {
+            if icon {
+                Button { done = true } label: { Image(systemName: "plus").font(.largeTitle) }.accessibilityLabel("Add")
+            } else {
+                Button("Go") { done = true }.buttonStyle(CardStyle())
+            }
+        }
+        .probe(done)
+    }
+}
+
 #Preview("Steps-SwiftUI-nav-button") {
     NavigationStack(path: .constant([1])) { Color.gray.navigationDestination(for: Int.self) { _ in Tap() } }
 }
@@ -302,6 +357,10 @@ private struct UIButtonInSwiftUI: View {
 #Preview("Steps-SwiftUI-present-sheet") { Present() }
 #Preview("Steps-SwiftUI-present-cover") { Present(cover: true) }
 #Preview("Steps-SwiftUI-uibutton") { UIButtonInSwiftUI() }
+#Preview("Steps-SwiftUI-tap-gesture") { TapGestureCard() }
+#Preview("Steps-SwiftUI-tap-gesture-scroll") { TapGestureInScroll() }
+#Preview("Steps-SwiftUI-button-style") { StyledButtons() }
+#Preview("Steps-SwiftUI-icon-button") { StyledButtons(icon: true) }
 
 // UIKit
 
